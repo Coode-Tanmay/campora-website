@@ -40,7 +40,7 @@ Status: **draft only — not applied to Supabase**.
 ## Important implementation notes
 1. These are additive table definitions. No existing digital-service tables are altered.
 2. The lead-to-order foreign key is intentionally added from the CRM migration to the NFC order table created by the first migration.
-3. Customer IDs use `text` and reference `campora_customers(id)`, matching the live schema.
+3. Customer IDs use `text` and intentionally do not have a foreign key to `campora_customers`: the current application session identity source is the `users` JSONB array in `campora_app_state`, and newly registered users are not consistently mirrored into `campora_customers`. The API enforces ownership using the signed CAMPORA session ID.
 4. Product rows default to inactive until an admin has reviewed pricing, product copy, stock state and customisation fields.
 5. Quote revisions are immutable snapshots in the application layer; do not overwrite previously sent quote revisions.
 6. Calculate payable totals server-side. Never trust browser-supplied prices, discounts, payment status or supplier costs.
