@@ -2,6 +2,7 @@ const GOOGLE_APPS_SCRIPT_URL = process.env.GMAIL_APPS_SCRIPT_URL;
 const GOOGLE_APPS_SCRIPT_TOKEN = process.env.GMAIL_APPS_SCRIPT_TOKEN;
 const APP_URL = (process.env.APP_URL || 'https://campora-website.vercel.app').replace(/\/$/, '');
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL;
+const RESEND_API_URL = 'https://api.resend.com/emails';
 
 function escapeHtml(value: unknown): string {
   const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };

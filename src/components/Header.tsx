@@ -79,6 +79,7 @@ export const Header: React.FC<HeaderProps> = ({
           {[
             { id: 'home', label: 'Home' },
             { id: 'services', label: 'Services' },
+            { id: 'nfc', label: 'NFC Products' },
             { id: 'build-website', label: 'Build Website' },
             { id: 'pricing', label: 'Pricing' },
             { id: 'how-it-works', label: 'How It Works' },
@@ -152,6 +153,14 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* CTA Buttons */}
         <div className="flex items-center gap-2 sm:gap-3">
+          <button
+            id="header-nfc-mobile"
+            onClick={() => onSelectTab('nfc')}
+            className="lg:hidden px-3 py-1.5 rounded-full text-xs font-bold text-[#F0D27A] bg-[#D4A72C]/10 border border-[#D4A72C]/30"
+          >
+            NFC
+          </button>
+
           {/* WhatsApp Direct */}
           <a
             id="header-whatsapp-btn"
