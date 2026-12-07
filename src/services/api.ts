@@ -270,6 +270,49 @@ export const api = {
     return fetchJson<{ exportedAt: string; note: string; orders: CamporaOrder[] }>(`${API_BASE}/admin/backup`);
   },
 
+  // NFC storefront and customer order APIs
+  async getNfcProducts(): Promise<{ products: any[] }> { return fetchJson(`${API_BASE}/nfc/products`); },
+  async getCustomerNfcOrders(): Promise<{ orders: any[] }> { return fetchJson(`${API_BASE}/customer/nfc/orders`); },
+  async createNfcOrder(payload: any): Promise<{ success: boolean; order: any }> {
+    return fetchJson(`${API_BASE}/customer/nfc/orders`, { method: 'POST', body: JSON.stringify(payload) });
+  },
+  async submitNfcPayment(orderId: string, utrNumber: string, screenshotDataUrl: string): Promise<{ success: boolean; message: string }> {
+    return fetchJson(`${API_BASE}/customer/nfc/orders/${encodeURIComponent(orderId)}/payment`, { method: 'POST', body: JSON.stringify({ utrNumber, screenshotDataUrl }) });
+  },
+  async respondToNfcQuote(orderId: string, action: 'accept' | 'decline'): Promise<{ success: boolean }> {
+    return fetchJson(`${API_BASE}/customer/nfc/orders/${encodeURIComponent(orderId)}/quote`, { method: 'PATCH', body: JSON.stringify({ action }) });
+  },
+
+  // NFC admin APIs
+  async getAdminNfcProducts(): Promise<{ products: any[] }> { return fetchJson(`${API_BASE}/admin/nfc/products`); },
+  async saveAdminNfcProduct(payload: any, id?: string): Promise<{ product: any }> {
+    return fetchJson(`${API_BASE}/admin/nfc/products${id ? `/${encodeURIComponent(id)}` : ''}`, { method: id ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
+  },
+  async archiveAdminNfcProduct(id: string): Promise<{ success: boolean }> { return fetchJson(`${API_BASE}/admin/nfc/products/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
+  async getAdminNfcOrders(): Promise<{ orders: any[]; total: number }> { return fetchJson(`${API_BASE}/admin/nfc/orders`); },
+  async updateAdminNfcOrderStatus(id: string, status: string): Promise<{ order: any }> {
+    return fetchJson(`${API_BASE}/admin/nfc/orders/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+  },
+  async createAdminNfcQuote(id: string, payload: any): Promise<{ quote: any }> {
+    return fetchJson(`${API_BASE}/admin/nfc/orders/${encodeURIComponent(id)}/quote`, { method: 'POST', body: JSON.stringify(payload) });
+  },
+  async getAdminNfcPaymentProof(id: string): Promise<{ screenshotUrl: string | null; utrNumber: string | null }> { return fetchJson(`${API_BASE}/admin/nfc/orders/${encodeURIComponent(id)}/payment-proof`); },
+  async getAdminNfcLeads(params?: { status?: string; search?: string }): Promise<{ leads: any[]; total: number }> {
+    const q = new URLSearchParams(); if (params?.status) q.set('status', params.status); if (params?.search) q.set('search', params.search);
+    return fetchJson(`${API_BASE}/admin/nfc/leads${q.toString() ? `?${q.toString()}` : ''}`);
+  },
+  async createAdminNfcLead(payload: any): Promise<{ lead: any }> { return fetchJson(`${API_BASE}/admin/nfc/leads`, { method: 'POST', body: JSON.stringify(payload) }); },
+  async updateAdminNfcLead(id: string, payload: any): Promise<{ lead: any }> { return fetchJson(`${API_BASE}/admin/nfc/leads/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }); },
+  async getAdminNfcLeadActivities(id: string): Promise<{ activities: any[] }> { return fetchJson(`${API_BASE}/admin/nfc/leads/${encodeURIComponent(id)}/activities`); },
+  async addAdminNfcLeadActivity(id: string, payload: any): Promise<{ activity: any }> { return fetchJson(`${API_BASE}/admin/nfc/leads/${encodeURIComponent(id)}/activities`, { method: 'POST', body: JSON.stringify(payload) }); },
+  async getAdminNfcSuppliers(): Promise<{ suppliers: any[] }> { return fetchJson(`${API_BASE}/admin/nfc/suppliers`); },
+  async createAdminNfcSupplier(payload: any): Promise<{ supplier: any }> { return fetchJson(`${API_BASE}/admin/nfc/suppliers`, { method: 'POST', body: JSON.stringify(payload) }); },
+  async getAdminNfcSupplierOrders(): Promise<{ supplierOrders: any[] }> { return fetchJson(`${API_BASE}/admin/nfc/supplier-orders`); },
+  async createAdminNfcSupplierOrder(payload: any): Promise<{ supplierOrder: any }> { return fetchJson(`${API_BASE}/admin/nfc/supplier-orders`, { method: 'POST', body: JSON.stringify(payload) }); },
+  async getAdminNfcExpenses(): Promise<{ expenses: any[] }> { return fetchJson(`${API_BASE}/admin/nfc/expenses`); },
+  async createAdminNfcExpense(payload: any): Promise<{ expense: any }> { return fetchJson(`${API_BASE}/admin/nfc/expenses`, { method: 'POST', body: JSON.stringify(payload) }); },
+  async getAdminNfcFinance(): Promise<{ finance: any }> { return fetchJson(`${API_BASE}/admin/nfc/finance`); },
+
   async getAdminFiles(): Promise<{ files: any[] }> {
     return fetchJson<{ files: any[] }>(`${API_BASE}/admin/files`);
   },
