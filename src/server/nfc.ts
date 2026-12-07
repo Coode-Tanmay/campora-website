@@ -421,6 +421,17 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     return res.status(201).json({ supplierOrder: data });
   });
 
+  router.patch('/admin/nfc/supplier-orders/:id', requireAdmin, async (req, res) => {
+    const status = text(req.body?.status, 40);
+    if (!['draft','placed','confirmed','in_production','shipped','received','cancelled'].includes(status)) return fail(res, 400, 'Invalid supplier purchase order status.');
+    const update: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
+    if (status === 'received') update.received_at = new Date().toISOString();
+    const { data, error } = await supabase.from('nfc_supplier_orders').update(update).eq('id', req.params.id).select('*').maybeSingle();
+    if (error) return fail(res, 400, 'Unable to update supplier purchase order.');
+    if (!data) return fail(res, 404, 'Supplier purchase order not found.');
+    return res.json({ supplierOrder: data });
+  });
+
   router.get('/admin/nfc/expenses', requireAdmin, async (_req, res) => {
     const { data, error } = await supabase.from('nfc_expenses').select('*').order('incurred_at', { ascending: false }).limit(1000);
     if (error) return fail(res, 500, 'Unable to load expenses.');
