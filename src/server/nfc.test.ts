@@ -23,6 +23,7 @@ test('NFC router exposes the expected customer and admin boundaries', () => {
     supabase: {} as any,
     requireAuth: passThrough as any,
     requireAdmin: passThrough as any,
+    rateLimiters: { api: passThrough as any, createOrder: passThrough as any, submitPayment: passThrough as any },
   });
   const routes = router.stack
     .filter((layer: any) => layer.route)
@@ -33,7 +34,8 @@ test('NFC router exposes the expected customer and admin boundaries', () => {
     }));
   const find = (method: string, path: string) => routes.find((route: any) => route.path === path && route.methods.includes(method));
   assert.equal(find('get', '/nfc/products')?.handlerCount, 1, 'catalogue is public');
-  assert.equal(find('post', '/customer/nfc/orders')?.handlerCount, 3, 'checkout requires auth, customer role and handler');
+  assert.equal(find('post', '/customer/nfc/orders')?.handlerCount, 4, 'checkout requires auth, customer role and handler');
+  assert.equal(find('post', '/customer/nfc/orders/:id/payment')?.handlerCount, 4, 'payment proof requires rate limit, auth, customer role and handler');
   assert.equal(find('post', '/admin/nfc/leads')?.handlerCount, 2, 'CRM writes require admin middleware');
   assert.equal(find('get', '/admin/nfc/finance')?.handlerCount, 2, 'finance reads require admin middleware');
 });
