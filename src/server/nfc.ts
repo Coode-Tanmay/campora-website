@@ -176,19 +176,27 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
       .eq('id', req.params.id).eq('customer_id', req.user!.id).maybeSingle();
     if (error) return fail(res, 500, 'Unable to load quotation.');
     if (!order || order.status !== 'quote_prepared') return fail(res, 404, 'No pending quotation was found.');
-    const { data: quote } = await supabase.from('nfc_quote_revisions').select('id,total_amount')
+    const { data: quote, error: quoteError } = await supabase.from('nfc_quote_revisions').select('id,total_amount,valid_until')
       .eq('order_id', order.id).eq('status', 'sent').order('revision_number', { ascending: false }).limit(1).maybeSingle();
+    if (quoteError) return fail(res, 500, 'Unable to load active quotation.');
     if (!quote) return fail(res, 404, 'No active quotation was found.');
+    if (quote.valid_until && new Date(quote.valid_until).getTime() < Date.now()) return fail(res, 409, 'This quotation has expired. Please request an updated quotation.');
     const now = new Date().toISOString();
-    if (action === 'accept') {
-      await supabase.from('nfc_quote_revisions').update({ status: 'accepted', responded_at: now }).eq('id', quote.id);
-      const { error: updateError } = await supabase.from('nfc_orders').update({ status: 'quote_accepted', total_amount: quote.total_amount, updated_at: now }).eq('id', order.id);
-      if (updateError) return fail(res, 500, 'Unable to accept quotation.');
-    } else {
-      await supabase.from('nfc_quote_revisions').update({ status: 'declined', responded_at: now }).eq('id', quote.id);
-      await supabase.from('nfc_orders').update({ status: 'quote_requested', updated_at: now }).eq('id', order.id);
+    const { data: claimedQuote, error: claimError } = await supabase.from('nfc_quote_revisions')
+      .update({ status: action === 'accept' ? 'accepted' : 'declined', responded_at: now })
+      .eq('id', quote.id).eq('status', 'sent').select('id').maybeSingle();
+    if (claimError) return fail(res, 500, 'Unable to record your quotation response.');
+    if (!claimedQuote) return fail(res, 409, 'This quotation has already been answered. Refresh your orders.');
+    const nextStatus = action === 'accept' ? 'quote_accepted' : 'quote_requested';
+    const { data: updatedOrder, error: updateError } = await supabase.from('nfc_orders')
+      .update({ status: nextStatus, ...(action === 'accept' ? { total_amount: quote.total_amount } : {}), updated_at: now })
+      .eq('id', order.id).eq('status', 'quote_prepared').select('id').maybeSingle();
+    if (updateError || !updatedOrder) {
+      await supabase.from('nfc_quote_revisions').update({ status: 'sent', responded_at: null }).eq('id', quote.id).eq('status', action === 'accept' ? 'accepted' : 'declined');
+      if (updateError) return fail(res, 500, 'Unable to update quotation order.');
+      return fail(res, 409, 'Order status changed while responding. Refresh and try again.');
     }
-    await supabase.from('nfc_order_events').insert({ order_id: order.id, event_type: `quote_${action}ed`, from_status: order.status, to_status: action === 'accept' ? 'quote_accepted' : 'quote_requested', actor_id: req.user!.id, actor_role: 'customer' });
+    await supabase.from('nfc_order_events').insert({ order_id: order.id, event_type: `quote_${action}ed`, from_status: order.status, to_status: nextStatus, actor_id: req.user!.id, actor_role: 'customer' });
     return res.json({ success: true });
   });
 
@@ -228,6 +236,8 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     if (allowed.stock_status !== undefined && !['in_stock','made_to_order','out_of_stock','discontinued'].includes(String(allowed.stock_status))) return fail(res, 400, 'Invalid stock status.');
     if (allowed.is_active !== undefined && typeof allowed.is_active !== 'boolean') return fail(res, 400, 'Product active status must be boolean.');
     if (allowed.image_urls !== undefined && (!Array.isArray(allowed.image_urls) || allowed.image_urls.length > 8 || allowed.image_urls.some((url: unknown) => typeof url !== 'string' || url.length > 1000 || !/^https:\/\//i.test(url)))) return fail(res, 400, 'Product images must be up to 8 HTTPS URLs.');
+    if (allowed.display_order !== undefined && (!Number.isInteger(Number(allowed.display_order)) || Number(allowed.display_order) < 0)) return fail(res, 400, 'Display order must be a non-negative integer.');
+    if (allowed.customization_schema !== undefined && (!allowed.customization_schema || typeof allowed.customization_schema !== 'object' || Array.isArray(allowed.customization_schema))) return fail(res, 400, 'Customization schema must be an object.');
     allowed.updated_at = new Date().toISOString();
     const { data, error } = await supabase.from('nfc_products').update(allowed).eq('id', req.params.id).select('*').maybeSingle();
     if (error) return fail(res, 400, 'Unable to update product.');
