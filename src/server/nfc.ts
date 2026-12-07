@@ -1,4 +1,4 @@
-import express, { Request, RequestHandler, Response } from 'express';
+import express, { NextFunction, Request, RequestHandler, Response } from 'express';
 import { randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -29,7 +29,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
       const [route, ...handlers] = args;
       return original(route, ...handlers.map((handler: any) => (
         typeof handler === 'function' && handler.length < 4
-          ? (req: Request, res: Response, next: express.NextFunction) => {
+          ? (req: Request, res: Response, next: NextFunction) => {
               try {
                 const result = handler(req, res, next);
                 if (result && typeof result.catch === 'function') result.catch(next);
@@ -413,7 +413,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     const pending = orderRows.filter((row) => row.payment_status !== 'paid').reduce((sum, row) => sum + Number(row.total_amount || 0), 0);
     const expensesTotal = expenseRows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
     const supplierCost = supplierRows.filter((row) => row.status !== 'cancelled').reduce((sum, row) => sum + Number(row.total_cost || 0), 0);
-    return res.json({ finance: { orders: orderRows.length, paidRevenue: revenue, pendingValue: pending, expenses: expensesTotal, supplierCost, estimatedProfit: revenue - expensesTotal - supplierCost } });
+    return res.json({ finance: { orders: orderRows.length, paidRevenue: revenue, pendingValue: pending, expenses: expensesTotal, supplierCost, estimatedProfit: revenue - expensesTotal } });
   });
 
   return router;
