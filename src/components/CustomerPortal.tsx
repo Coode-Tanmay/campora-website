@@ -31,7 +31,7 @@ import { CamporaOrder, TimelineStep } from '../types';
 import { api } from '../services/api';
 import { ManualPaymentSection } from './ManualPaymentSection';
 import { CustomerNotificationCenter } from './CustomerNotificationCenter';
-import { UPI_ID } from './UpiPaymentCard';
+import { UPI_ID, UpiPaymentCard } from './UpiPaymentCard';
 
 const loadRazorpayCheckout = (): Promise<boolean> => new Promise((resolve) => {
   if ((window as any).Razorpay) { resolve(true); return; }
@@ -82,9 +82,10 @@ interface CustomerPortalProps {
 
 export const CustomerPortal: React.FC<CustomerPortalProps> = ({ onBackToHome, onNewOrder }) => {
   const { user, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState<'orders' | 'cart' | 'files' | 'payments' | 'profile' | 'referrals'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'nfc' | 'cart' | 'files' | 'payments' | 'profile' | 'referrals'>('orders');
   const [orderFilter, setOrderFilter] = useState<CustomerOrderFilter>('active');
   const [orders, setOrders] = useState<CamporaOrder[]>([]);
+  const [nfcOrders, setNfcOrders] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<CamporaOrder | null>(null);
@@ -163,6 +164,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({ onBackToHome, on
     finally { setCombinedSubmitting(false); }
   };
 
+  const fetchNfcOrders = async () => {
+    try { const result = await api.getCustomerNfcOrders(); setNfcOrders(result.orders || []); }
+    catch (err) { console.error('Unable to refresh NFC orders:', err); }
+  };
+
   const fetchOrders = async (showLoading = true) => {
     if (showLoading) {
       setIsLoading(true);
@@ -180,15 +186,16 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({ onBackToHome, on
 
   useEffect(() => {
     fetchOrders();
+    fetchNfcOrders();
     fetchCartAndWallet();
     setRazorpayEnabled(false); // CAMPORA uses direct UPI only to avoid gateway fees.
     // Keep customer order cards and deliverables in sync with admin verification
     // and upload actions without requiring a manual browser refresh.
     const refreshCustomerOrders = () => {
-      if (document.visibilityState === 'visible') { void fetchOrders(false); void fetchCartAndWallet(); }
+      if (document.visibilityState === 'visible') { void fetchOrders(false); void fetchNfcOrders(); void fetchCartAndWallet(); }
     };
     const interval = window.setInterval(refreshCustomerOrders, 10000);
-    const handleFocus = () => { void fetchOrders(false); void fetchCartAndWallet(); };
+    const handleFocus = () => { void fetchOrders(false); void fetchNfcOrders(); void fetchCartAndWallet(); };
     window.addEventListener('focus', handleFocus);
     return () => {
       window.clearInterval(interval);
@@ -363,6 +370,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({ onBackToHome, on
             }`}
           >
             <Package className="w-4 h-4" /> My Orders ({orders.length})
+          </button>
+
+          <button
+            id="tab-my-nfc-orders"
+            onClick={() => setActiveTab('nfc')}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-2 ${activeTab === 'nfc' ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20' : 'text-zinc-400 hover:text-white hover:bg-zinc-900'}`}
+          >
+            <Package className="w-4 h-4" /> NFC Orders ({nfcOrders.length})
           </button>
 
           <button
@@ -573,6 +588,22 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({ onBackToHome, on
                 </div>
               ))
             )}
+          </div>
+        )}
+
+        {activeTab === 'nfc' && (
+          <div className="py-6 space-y-4">
+            <div><h2 className="text-lg font-bold text-white">My NFC Orders</h2><p className="text-xs text-zinc-500 mt-1">Track NFC products, quotation responses and manual UPI payment verification.</p></div>
+            {nfcOrders.length === 0 ? <div className="rounded-2xl border border-dashed border-zinc-800 p-10 text-center"><Package className="w-9 h-9 text-zinc-600 mx-auto mb-3"/><p className="text-white font-semibold">No NFC orders yet</p><p className="text-xs text-zinc-500 mt-1">Visit NFC Products to place an order or request a quote.</p></div> : nfcOrders.map((order:any) => {
+              const latestQuote = [...(order.nfc_quote_revisions || [])].sort((a:any,b:any)=>b.revision_number-a.revision_number).find((q:any)=>q.status==='sent');
+              return <article key={order.id} className="rounded-2xl border border-zinc-800 bg-[#121215] p-5 space-y-3">
+                <div className="flex flex-wrap justify-between gap-3"><div><p className="font-bold text-white">{order.order_number}</p><p className="text-xs text-zinc-500">{order.business_name || 'NFC order'} · {new Date(order.created_at).toLocaleString()}</p></div><div className="text-right"><p className="text-lg font-black text-amber-300">₹{Number(order.total_amount||0).toLocaleString('en-IN')}</p><p className="text-[10px] text-zinc-400">{String(order.status).replaceAll('_',' ')} · {String(order.payment_status).replaceAll('_',' ')}</p></div></div>
+                {(order.nfc_order_items||[]).map((item:any)=><div key={item.id} className="flex justify-between text-xs text-zinc-400"><span>{item.product_name_snapshot} × {item.quantity}</span><span>₹{Number(item.line_total).toLocaleString('en-IN')}</span></div>)}
+                {latestQuote && <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3"><p className="text-xs font-bold text-amber-200">Quotation #{latestQuote.revision_number} · ₹{Number(latestQuote.total_amount).toLocaleString('en-IN')}</p><p className="text-xs text-zinc-400 mt-1">{latestQuote.terms || 'Please review and accept the quotation to proceed to payment.'}</p><div className="flex gap-2 mt-3"><button onClick={async()=>{try{await api.respondToNfcQuote(order.id,'accept');await fetchNfcOrders();}catch(e:any){window.alert(e.message||'Could not accept quotation.');}}} className="px-3 py-2 rounded-lg bg-amber-500 text-black text-xs font-bold">Accept quotation</button><button onClick={async()=>{try{await api.respondToNfcQuote(order.id,'decline');await fetchNfcOrders();}catch(e:any){window.alert(e.message||'Could not decline quotation.');}}} className="px-3 py-2 rounded-lg border border-zinc-700 text-zinc-300 text-xs">Decline</button></div></div>}
+                {['awaiting_payment','quote_accepted'].includes(order.status) && order.payment_status !== 'verification_pending' && <UpiPaymentCard amount={Number(order.total_amount)} orderId={order.order_number} serviceName="CAMPORA NFC Products" onPaymentSubmitted={async(utr,screenshot)=>{await api.submitNfcPayment(order.id,utr,screenshot);await fetchNfcOrders();}}/>}
+                {order.payment_status==='verification_pending' && <p className="text-xs text-blue-300 rounded-lg bg-blue-500/10 border border-blue-500/20 p-3">Payment proof submitted. CAMPORA will verify your UTR and screenshot.</p>}
+              </article>;
+            })}
           </div>
         )}
 
