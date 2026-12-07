@@ -2,7 +2,7 @@ import express, { NextFunction, Request, RequestHandler, Response } from 'expres
 import { randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-type SessionUser = { id: string; name?: string; role?: string };
+type SessionUser = { id: string; name?: string; email?: string; role?: string };
 type SessionRequest = Request & { user?: SessionUser };
 type Dependencies = {
   supabase: SupabaseClient;
@@ -75,7 +75,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     const body = req.body || {};
     const orderType = body.orderType === 'quotation' ? 'quotation' : body.orderType === 'direct' ? 'direct' : null;
     if (!orderType) return fail(res, 400, 'Choose direct checkout or request a quotation.');
-    const customerName = text(body.customerName, 160);
+    const customerName = text(req.user!.name || body.customerName, 160);
     const customerPhone = text(body.customerPhone, 40);
     const businessName = text(body.businessName, 180);
     if (!customerName || !customerPhone) return fail(res, 400, 'Name and contact number are required.');
@@ -110,7 +110,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
       id: orderId, order_number: orderNumber, customer_id: req.user!.id,
       order_type: orderType, status: orderType === 'direct' ? 'awaiting_payment' : 'quote_requested',
       payment_status: 'pending', customer_name: customerName,
-      customer_email: text(body.customerEmail, 254), customer_phone: customerPhone,
+      customer_email: text(req.user!.email || body.customerEmail, 254), customer_phone: customerPhone,
       business_name: businessName || null, billing_address: body.billingAddress || null,
       shipping_address: body.shippingAddress || null, google_review_url: text(body.googleReviewUrl, 1000) || null,
       customization: body.customization && typeof body.customization === 'object' ? body.customization : {},
