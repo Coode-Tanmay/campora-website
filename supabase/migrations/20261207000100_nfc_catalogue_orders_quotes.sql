@@ -26,7 +26,7 @@ create table if not exists public.nfc_products (
 create table if not exists public.nfc_orders (
   id uuid primary key default gen_random_uuid(),
   order_number text not null unique,
-  customer_id text references public.campora_customers(id) on delete set null,
+  customer_id text not null,
   lead_id uuid,
   order_type text not null check (order_type in ('direct','quotation')),
   status text not null default 'submitted'
