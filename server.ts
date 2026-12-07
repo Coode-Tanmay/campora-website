@@ -103,7 +103,8 @@ const standardJsonParser = express.json({ limit: '2mb' });
 app.use((req: Request, res: Response, next: NextFunction) => {
   const isLargeFileUpload = req.method === 'POST' && (
     req.path === '/api/customer/orders'
-    || /^\/api\/admin\/orders\/[^/]+\/deliverables$/.test(req.path)
+    || /^\\/api\\/admin\\/orders\\/[^/]+\\/deliverables$/.test(req.path)
+    || /^\\/api\\/customer\\/nfc\\/orders\\/[^/]+\\/payment$/.test(req.path)
     || req.path === '/api/payments/razorpay/webhook'
   );
   if (isLargeFileUpload) {
@@ -426,6 +427,8 @@ const requireAdmin = (req: RequestWithUser, res: Response, next: NextFunction): 
 };
 
 app.use(authenticateToken);
+// Parse base64 NFC payment screenshots with a route-specific limit, not a larger global JSON limit.
+app.use('/api/customer/nfc/orders/:id/payment', express.json({ limit: '7mb' }));
 app.use('/api', createNfcRouter({ supabase, requireAuth, requireAdmin }));
 
 const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
