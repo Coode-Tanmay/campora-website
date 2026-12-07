@@ -8,10 +8,10 @@ Status: **draft only — not applied to Supabase**.
 
 ## Staging application (2026-12-07)
 - The existing `Coode-Tanmay's Project` Supabase project (`kuydwyqznvegrfgbtwzf`) was confirmed active and empty under the CAMPORA Free organization.
-- Both NFC migrations were applied successfully to this staging project, in order. The migration ledger records `nfc_catalogue_orders_quotes` and `nfc_crm_suppliers_finance`.
+- Both NFC migrations were applied successfully to this staging project, in order. A minimal `campora_app_state` bootstrap migration was also applied so the Express backend can initialize without copying production customer/order data. The bootstrap table matches the production four-column schema and service-role-only access model.
 - All 10 new tables were verified with RLS enabled. The `anon` and `authenticated` roles have no direct SELECT privileges; `service_role` has SELECT privileges.
-- Staging has no Storage buckets yet. Create a private `campora-private` bucket before exercising payment screenshot upload. The production bucket was inspected read-only and remains private; production was not modified.
-- Staging advisor results currently show no warning-or-higher issues. Informational checks report RLS enabled without policies (intentional for the backend-only service-role access model) and some foreign-key indexes not yet used/unindexed; review index recommendations before production scale-up.
+- Staging `campora-private` bucket has now been created and verified: private, 5 MB limit, and 12 MIME types matching production. Production bucket was inspected read-only and remains unchanged.
+- Staging advisor results currently show no warning-or-higher issues. Backend tables use RLS and service-role-only access. Browser end-to-end testing still requires a separate staging API service.
 
 ## Production facts checked before drafting
 - Active project: `campora-production` (`zwlvbmwnonhaxbavhsvn`), PostgreSQL 17.
