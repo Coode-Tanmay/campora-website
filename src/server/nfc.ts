@@ -222,7 +222,12 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     for (const key of ['name','short_description','description','base_price','min_quantity','stock_status','is_active','display_order','image_urls','customization_schema']) {
       if (body[key] !== undefined) allowed[key] = body[key];
     }
-    if (allowed.base_price !== undefined && number(allowed.base_price, -1) < 0) return fail(res, 400, 'Price cannot be negative.');
+    if (allowed.base_price !== undefined && (!Number.isFinite(Number(allowed.base_price)) || number(allowed.base_price, -1) < 0)) return fail(res, 400, 'Price must be a valid non-negative number.');
+    if (allowed.min_quantity !== undefined && (!Number.isInteger(Number(allowed.min_quantity)) || Number(allowed.min_quantity) < 1 || Number(allowed.min_quantity) > 10000)) return fail(res, 400, 'Minimum quantity must be an integer from 1 to 10000.');
+    if (allowed.name !== undefined && !text(allowed.name, 180)) return fail(res, 400, 'Product name is required.');
+    if (allowed.stock_status !== undefined && !['in_stock','made_to_order','out_of_stock','discontinued'].includes(String(allowed.stock_status))) return fail(res, 400, 'Invalid stock status.');
+    if (allowed.is_active !== undefined && typeof allowed.is_active !== 'boolean') return fail(res, 400, 'Product active status must be boolean.');
+    if (allowed.image_urls !== undefined && (!Array.isArray(allowed.image_urls) || allowed.image_urls.length > 8 || allowed.image_urls.some((url: unknown) => typeof url !== 'string' || url.length > 1000 || !/^https:\/\//i.test(url)))) return fail(res, 400, 'Product images must be up to 8 HTTPS URLs.');
     allowed.updated_at = new Date().toISOString();
     const { data, error } = await supabase.from('nfc_products').update(allowed).eq('id', req.params.id).select('*').maybeSingle();
     if (error) return fail(res, 400, 'Unable to update product.');
@@ -265,8 +270,10 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     const update = action === 'confirm'
       ? { payment_status: 'paid', status: 'paid', payment_verified_at: now, payment_verified_by: adminActor(req), payment_rejection_reason: null, updated_at: now }
       : { payment_status: 'rejected', status: 'awaiting_payment', payment_rejection_reason: text(req.body?.reason, 500) || 'Payment could not be verified.', updated_at: now };
-    const { data, error: updateError } = await supabase.from('nfc_orders').update(update).eq('id', old.id).select('*').single();
+    const { data, error: updateError } = await supabase.from('nfc_orders').update(update)
+      .eq('id', old.id).eq('status', old.status).eq('payment_status', 'verification_pending').select('*').maybeSingle();
     if (updateError) return fail(res, 500, 'Unable to update payment verification.');
+    if (!data) return fail(res, 409, 'Payment status changed during verification. Refresh and review the order again.');
     await supabase.from('nfc_order_events').insert({ order_id: old.id, event_type: action === 'confirm' ? 'payment_confirmed' : 'payment_rejected', from_status: old.status, to_status: update.status, note: action === 'reject' ? update.payment_rejection_reason : null, actor_id: adminActor(req), actor_role: 'admin' });
     return res.json({ order: data });
   });
@@ -281,8 +288,10 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     if (['in_production','quality_check','ready_to_dispatch','dispatched','delivered'].includes(status) && old.payment_status !== 'paid') return fail(res, 409, 'Payment must be verified before fulfilment begins.');
     const update: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
     if (status === 'paid') { update.payment_status = 'paid'; update.payment_verified_at = new Date().toISOString(); update.payment_verified_by = adminActor(req); }
-    const { data, error: updateError } = await supabase.from('nfc_orders').update(update).eq('id', old.id).select('*,nfc_order_items(*)').single();
+    const { data, error: updateError } = await supabase.from('nfc_orders').update(update)
+      .eq('id', old.id).eq('status', old.status).eq('payment_status', old.payment_status).select('*,nfc_order_items(*)').maybeSingle();
     if (updateError) return fail(res, 500, 'Unable to update NFC order.');
+    if (!data) return fail(res, 409, 'Order status changed during this update. Refresh and try again.');
     await supabase.from('nfc_order_events').insert({ order_id: old.id, event_type: 'status_changed', from_status: old.status, to_status: status, actor_id: adminActor(req), actor_role: 'admin' });
     return res.json({ order: data });
   });
@@ -290,7 +299,15 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     const body = req.body || {};
     const lineItems = Array.isArray(body.lineItems) ? body.lineItems.slice(0, 30) : [];
     const total = number(body.totalAmount, -1);
-    if (!lineItems.length || total < 0) return fail(res, 400, 'Quotation line items and a valid total are required.');
+    const subtotal = number(body.subtotal, total);
+    const shipping = number(body.shippingAmount, 0);
+    const tax = number(body.taxAmount, 0);
+    if (!lineItems.length || total < 0 || subtotal < 0 || shipping < 0 || tax < 0) return fail(res, 400, 'Quotation line items and non-negative amounts are required.');
+    const calculatedTotal = Math.round((subtotal + shipping + tax) * 100) / 100;
+    if (Math.abs(calculatedTotal - total) > 0.01) return fail(res, 400, 'Quotation total must equal subtotal plus shipping and tax.');
+    if (lineItems.some((item: any) => !item || typeof item.name !== 'string' || !item.name.trim() || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0 || !Number.isFinite(Number(item.unitPrice)) || Number(item.unitPrice) < 0)) {
+      return fail(res, 400, 'Each quotation item needs a name, positive quantity and non-negative unit price.');
+    }
     const { data: order, error } = await supabase.from('nfc_orders').select('id,status').eq('id', req.params.id).maybeSingle();
     if (error) return fail(res, 500, 'Unable to load NFC order.');
     if (!order) return fail(res, 404, 'NFC order not found.');
@@ -298,8 +315,8 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     const revision = (previous?.revision_number || 0) + 1;
     const { data: quote, error: quoteError } = await supabase.from('nfc_quote_revisions').insert({
       order_id: order.id, revision_number: revision, status: 'sent', line_items: lineItems,
-      subtotal: number(body.subtotal, total), shipping_amount: number(body.shippingAmount, 0),
-      tax_amount: number(body.taxAmount, 0), total_amount: total, terms: text(body.terms, 2000),
+      subtotal, shipping_amount: shipping,
+      tax_amount: tax, total_amount: total, terms: text(body.terms, 2000),
       valid_until: body.validUntil || null, sent_at: new Date().toISOString(), created_by: adminActor(req),
     }).select('*').single();
     if (quoteError) return fail(res, 500, 'Unable to save quotation.');
