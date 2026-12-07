@@ -290,6 +290,9 @@ export const api = {
   },
   async archiveAdminNfcProduct(id: string): Promise<{ success: boolean }> { return fetchJson(`${API_BASE}/admin/nfc/products/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
   async getAdminNfcOrders(): Promise<{ orders: any[]; total: number }> { return fetchJson(`${API_BASE}/admin/nfc/orders`); },
+  async verifyAdminNfcPayment(id: string, action: 'confirm' | 'reject', reason?: string): Promise<{ order: any }> {
+    return fetchJson(`${API_BASE}/admin/nfc/orders/${encodeURIComponent(id)}/payment`, { method: 'PATCH', body: JSON.stringify({ action, reason }) });
+  },
   async updateAdminNfcOrderStatus(id: string, status: string): Promise<{ order: any }> {
     return fetchJson(`${API_BASE}/admin/nfc/orders/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
   },
