@@ -156,11 +156,15 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
       const { error: uploadError } = await supabase.storage.from('campora-private').upload(screenshotPath, buffer, { contentType: match[1], upsert: false });
       if (uploadError) return fail(res, 500, 'Secure payment screenshot storage is unavailable.');
     }
-    const { error: updateError } = await supabase.from('nfc_orders').update({
+    const { data: updatedOrder, error: updateError } = await supabase.from('nfc_orders').update({
       utr_number: utr, payment_screenshot_path: screenshotPath, payment_status: 'verification_pending', status: 'payment_verification',
       payment_submitted_at: new Date().toISOString(), payment_rejection_reason: null, updated_at: new Date().toISOString(),
-    }).eq('id', order.id);
-    if (updateError) return fail(res, 500, 'Unable to submit payment details.');
+    }).eq('id', order.id).eq('customer_id', req.user!.id).eq('status', order.status).eq('payment_status', order.payment_status).select('id').maybeSingle();
+    if (updateError || !updatedOrder) {
+      if (screenshotPath) await supabase.storage.from('campora-private').remove([screenshotPath]);
+      if (updateError) return fail(res, 500, 'Unable to submit payment details.');
+      return fail(res, 409, 'This order changed while you were submitting payment. Refresh and try again.');
+    }
     await supabase.from('nfc_order_events').insert({ order_id: order.id, event_type: 'payment_submitted', from_status: order.status, to_status: 'payment_verification', actor_id: req.user!.id, actor_role: 'customer' });
     return res.json({ success: true, message: 'Payment reference submitted for manual verification.' });
   });
