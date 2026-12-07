@@ -46,6 +46,7 @@ import { UPI_ID } from './UpiPaymentCard';
 import { ScreenshotPreviewModal } from './ScreenshotPreviewModal';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
+import { AdminNfcPanel } from './AdminNfcPanel';
 
 const getDeadlineDurationMs = (deadline: string): number => {
   if (/1\s*[-–]\s*3\s*hours?/i.test(deadline) || /1\s*[-–]\s*3\s*hrs?/i.test(deadline)) return 3 * 60 * 60 * 1000;
@@ -95,7 +96,7 @@ interface AdminDashboardProps {
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onCloseAdmin }) => {
   const { user, logout } = useAuth();
-  const [activeAdminTab, setActiveAdminTab] = useState<'overview' | 'manage' | 'track' | 'payments' | 'customers' | 'files' | 'referrals'>('overview');
+  const [activeAdminTab, setActiveAdminTab] = useState<'overview' | 'manage' | 'track' | 'payments' | 'customers' | 'files' | 'referrals' | 'nfc'>('overview');
   const [orders, setOrders] = useState<CamporaOrder[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
   const [files, setFiles] = useState<any[]>([]);
@@ -595,6 +596,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onCloseAdmin }) 
         >
           <FolderOpen className="w-4 h-4" /> File Repository ({files.length})
         </button>
+        <button
+          id="admin-tab-nfc"
+          onClick={() => setActiveAdminTab('nfc')}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-2 ${activeAdminTab === 'nfc' ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20' : 'text-zinc-400 hover:text-white'}`}
+        >
+          <Package className="w-4 h-4" /> NFC Products & CRM
+        </button>
       </div>
 
       <div className="px-4 sm:px-6 py-2 bg-[#0E0E11] flex justify-end border-b border-zinc-800">
@@ -610,6 +618,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onCloseAdmin }) 
 
       {/* Main Content Area */}
       <main className="flex-1 p-4 sm:p-6 overflow-y-auto">
+        {activeAdminTab === 'nfc' && <AdminNfcPanel />}
         
         {/* ================= TAB 1: OVERVIEW METRICS ================= */}
         {activeAdminTab === 'overview' && (
