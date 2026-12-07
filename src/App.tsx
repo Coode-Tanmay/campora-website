@@ -14,6 +14,7 @@ import { OrderFormModal } from './components/OrderFormModal';
 import { CustomerAuthModal } from './components/CustomerAuthModal';
 import { WhatsAppFloatingButton } from './components/WhatsAppFloatingButton';
 import { BuildWebsiteSection } from './components/BuildWebsiteSection';
+import { NfcStorefront } from './components/NfcStorefront';
 import { GoldSparkCursor } from './components/GoldSparkCursor';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CamporaOrder, OrderFileUploadPayload } from './types';
@@ -87,7 +88,9 @@ function AppContent() {
         return;
       }
 
-      if (combined.includes('/services') || combined.includes('services')) {
+      if (combined.includes('/nfc') || combined.includes('nfc-products')) {
+        setCurrentTab('nfc');
+      } else if (combined.includes('/services') || combined.includes('services')) {
         setCurrentTab('services');
       } else if (combined.includes('/build-website') || combined.includes('build-website')) {
         setCurrentTab('build-website');
@@ -236,6 +239,8 @@ function AppContent() {
             <FAQSection />
           </>
         )}
+
+        {currentTab === 'nfc' && <NfcStorefront user={user} onRequireLogin={() => setIsAuthModalOpen(true)} />}
 
         {(currentTab === 'services' || currentTab === 'pricing') && (
           <div className="pt-4">
