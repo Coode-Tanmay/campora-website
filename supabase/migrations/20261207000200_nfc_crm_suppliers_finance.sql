@@ -31,6 +31,20 @@ create table if not exists public.business_leads (
   updated_at timestamptz not null default now()
 );
 
+do $
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'nfc_orders_lead_id_fkey'
+      and conrelid = 'public.nfc_orders'::regclass
+  ) then
+    alter table public.nfc_orders
+      add constraint nfc_orders_lead_id_fkey
+      foreign key (lead_id) references public.business_leads(id) on delete set null;
+  end if;
+end
+$;
+
 create table if not exists public.lead_activities (
   id uuid primary key default gen_random_uuid(),
   lead_id uuid not null references public.business_leads(id) on delete cascade,
