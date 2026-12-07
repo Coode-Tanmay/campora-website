@@ -17,6 +17,8 @@ const number = (value: unknown, fallback = 0): number => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 const uuidLike = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const isValidNfcUtr = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9-]{6,80}$/.test(value.trim());
+export const calculateNfcLineTotal = (unitPrice: number, quantity: number): number => Math.round(unitPrice * quantity * 100) / 100;
 const fail = (res: Response, status: number, message: string) => res.status(status).json({ error: message });
 const adminActor = (req: SessionRequest) => text(req.user?.id, 160) || 'admin';
 
@@ -135,7 +137,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
 
   router.post('/customer/nfc/orders/:id/payment', requireAuth, requireCustomer, async (req: SessionRequest, res) => {
     const utr = text(req.body?.utrNumber, 80);
-    if (!utr || !/^[a-zA-Z0-9-]{6,80}$/.test(utr)) return fail(res, 400, 'Enter a valid UTR/reference number.');
+    if (!isValidNfcUtr(utr)) return fail(res, 400, 'Enter a valid UTR/reference number.');
     const { data: order, error } = await supabase.from('nfc_orders').select('id,status,payment_status')
       .eq('id', req.params.id).eq('customer_id', req.user!.id).maybeSingle();
     if (error) return fail(res, 500, 'Unable to verify this order.');
