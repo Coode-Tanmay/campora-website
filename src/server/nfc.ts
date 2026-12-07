@@ -8,6 +8,7 @@ type Dependencies = {
   supabase: SupabaseClient;
   requireAuth: RequestHandler;
   requireAdmin: RequestHandler;
+  rateLimiters: { api: RequestHandler; createOrder: RequestHandler; submitPayment: RequestHandler };
 };
 
 const text = (value: unknown, max = 500): string =>
@@ -22,8 +23,9 @@ export const calculateNfcLineTotal = (unitPrice: number, quantity: number): numb
 const fail = (res: Response, status: number, message: string) => res.status(status).json({ error: message });
 const adminActor = (req: SessionRequest) => text(req.user?.id, 160) || 'admin';
 
-export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Dependencies) {
+export function createNfcRouter({ supabase, requireAuth, requireAdmin, rateLimiters }: Dependencies) {
   const router = express.Router();
+  router.use(rateLimiters.api);
   // Express 4 does not automatically forward rejected async route promises.
   for (const method of ['get', 'post', 'put', 'patch', 'delete'] as const) {
     const original = (router[method] as (...args: any[]) => any).bind(router);
@@ -73,7 +75,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     return res.json({ order: data });
   });
 
-  router.post('/customer/nfc/orders', requireAuth, requireCustomer, async (req: SessionRequest, res) => {
+  router.post('/customer/nfc/orders', rateLimiters.createOrder, requireAuth, requireCustomer, async (req: SessionRequest, res) => {
     const body = req.body || {};
     const orderType = body.orderType === 'quotation' ? 'quotation' : body.orderType === 'direct' ? 'direct' : null;
     if (!orderType) return fail(res, 400, 'Choose direct checkout or request a quotation.');
@@ -135,7 +137,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     return res.status(201).json({ success: true, order: { ...order, items: itemRows } });
   });
 
-  router.post('/customer/nfc/orders/:id/payment', requireAuth, requireCustomer, async (req: SessionRequest, res) => {
+  router.post('/customer/nfc/orders/:id/payment', rateLimiters.submitPayment, requireAuth, requireCustomer, async (req: SessionRequest, res) => {
     const utr = text(req.body?.utrNumber, 80);
     if (!isValidNfcUtr(utr)) return fail(res, 400, 'Enter a valid UTR/reference number.');
     const { data: order, error } = await supabase.from('nfc_orders').select('id,status,payment_status')
