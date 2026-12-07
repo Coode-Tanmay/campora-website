@@ -44,7 +44,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
   router.get('/nfc/products', async (_req, res) => {
     const { data, error } = await supabase.from('nfc_products')
       .select('id,slug,name,short_description,description,product_type,image_urls,base_price,currency,min_quantity,stock_status,customization_schema')
-      .eq('is_active', true).neq('stock_status', 'discontinued')
+      .eq('is_active', true).neq('stock_status', 'discontinued').neq('stock_status', 'out_of_stock')
       .order('display_order', { ascending: true }).order('name');
     if (error) return fail(res, 500, 'Unable to load NFC products.');
     return res.json({ products: data || [] });
@@ -79,7 +79,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     if (orderType === 'direct' && productIds.length !== rawItems.length) return fail(res, 400, 'One or more selected products are invalid.');
     let products: any[] = [];
     if (productIds.length) {
-      const { data, error } = await supabase.from('nfc_products').select('*').in('id', productIds).eq('is_active', true);
+      const { data, error } = await supabase.from('nfc_products').select('*').in('id', productIds).eq('is_active', true).neq('stock_status', 'out_of_stock').neq('stock_status', 'discontinued');
       if (error) return fail(res, 500, 'Unable to validate selected products.');
       products = data || [];
       if (products.length !== productIds.length) return fail(res, 400, 'A selected product is no longer available.');
