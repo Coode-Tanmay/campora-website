@@ -6,6 +6,13 @@ Status: **draft only — not applied to Supabase**.
 - `20261207000100_nfc_catalogue_orders_quotes.sql`: catalogue, customer orders, order items, quotation revisions and order event history.
 - `20261207000200_nfc_crm_suppliers_finance.sql`: business leads, lead activity, suppliers, supplier purchase orders and expenses.
 
+## Staging application (2026-12-07)
+- The existing `Coode-Tanmay's Project` Supabase project (`kuydwyqznvegrfgbtwzf`) was confirmed active and empty under the CAMPORA Free organization.
+- Both NFC migrations were applied successfully to this staging project, in order. The migration ledger records `nfc_catalogue_orders_quotes` and `nfc_crm_suppliers_finance`.
+- All 10 new tables were verified with RLS enabled. The `anon` and `authenticated` roles have no direct SELECT privileges; `service_role` has SELECT privileges.
+- Staging has no Storage buckets yet. Create a private `campora-private` bucket before exercising payment screenshot upload. The production bucket was inspected read-only and remains private; production was not modified.
+- Staging advisor results currently show no warning-or-higher issues. Informational checks report RLS enabled without policies (intentional for the backend-only service-role access model) and some foreign-key indexes not yet used/unindexed; review index recommendations before production scale-up.
+
 ## Production facts checked before drafting
 - Active project: `campora-production` (`zwlvbmwnonhaxbavhsvn`), PostgreSQL 17.
 - Existing customer identity table: `public.campora_customers`; its primary key is `text`, not UUID.
