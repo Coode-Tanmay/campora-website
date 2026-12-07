@@ -33,6 +33,12 @@ create table if not exists public.nfc_orders (
     check (status in ('quote_requested','quote_prepared','quote_accepted','submitted','awaiting_payment','payment_verification','paid','in_production','quality_check','ready_to_dispatch','dispatched','delivered','cancelled','rejected')),
   payment_status text not null default 'pending'
     check (payment_status in ('pending','verification_pending','paid','rejected','refunded','cancelled')),
+  utr_number text,
+  payment_screenshot_path text,
+  payment_submitted_at timestamptz,
+  payment_verified_at timestamptz,
+  payment_verified_by text,
+  payment_rejection_reason text,
   customer_name text not null,
   customer_email text,
   customer_phone text,
