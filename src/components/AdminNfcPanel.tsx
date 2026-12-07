@@ -13,19 +13,19 @@ const parseCsv = (source: string) => {
     if (ch === '"' && quoted && source[i + 1] === '"') { cell += '"'; i += 1; }
     else if (ch === '"') quoted = !quoted;
     else if (ch === ',' && !quoted) { row.push(cell.trim()); cell = ''; }
-    else if ((ch === '\\n' || ch === '\\r') && !quoted) {
-      if (ch === '\\r' && source[i + 1] === '\\n') i += 1;
+    else if ((ch === '\n' || ch === '\r') && !quoted) {
+      if (ch === '\r' && source[i + 1] === '\n') i += 1;
       row.push(cell.trim()); if (row.some(Boolean)) rows.push(row); row = []; cell = '';
     } else cell += ch;
   }
   row.push(cell.trim()); if (row.some(Boolean)) rows.push(row);
-  const headers = (rows.shift() || []).map((h) => h.trim().toLowerCase().replace(/[\\s-]+/g, '_'));
+  const headers = (rows.shift() || []).map((h) => h.trim().toLowerCase().replace(/[\s-]+/g, '_'));
   return rows.map((values) => Object.fromEntries(headers.map((header, i) => [header, values[i] || ''])));
 };
 const downloadCsv = (rows: any[]) => {
   const fields = ['business_name','business_category','location','contact_person','email','phone','whatsapp','source','interested_in','estimated_quantity','status','next_follow_up_at','notes'];
   const escape = (value: unknown) => '"' + String(value ?? '').replace(/"/g, '""') + '"';
-  const csv = [fields.join(','), ...rows.map((row) => fields.map((field) => escape(row[field])).join(','))].join('\\r\\n');
+  const csv = [fields.join(','), ...rows.map((row) => fields.map((field) => escape(row[field])).join(','))].join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a'); link.href = url; link.download = 'campora-business-leads.csv'; link.click(); URL.revokeObjectURL(url);
 };
