@@ -1,4 +1,5 @@
 import express, { Request, RequestHandler, Response } from 'express';
+import { randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 type SessionUser = { id: string; name?: string; role?: string };
@@ -117,9 +118,22 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     if (error) return fail(res, 500, 'Unable to verify this order.');
     if (!order) return fail(res, 404, 'NFC order not found.');
     if (!['awaiting_payment','quote_accepted'].includes(order.status)) return fail(res, 409, 'This order is not awaiting payment.');
+    let screenshotPath: string | null = null;
+    const screenshotDataUrl = text(req.body?.screenshotDataUrl, 9 * 1024 * 1024);
+    if (screenshotDataUrl) {
+      const match = /^data:(image\\/(?:png|jpeg));base64,([A-Za-z0-9+/]+={0,2})$/.exec(screenshotDataUrl);
+      if (!match) return fail(res, 400, 'Payment screenshot must be a PNG or JPG image.');
+      const buffer = Buffer.from(match[2], 'base64');
+      const isPng = match[1] === 'image/png' && buffer.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+      const isJpeg = match[1] === 'image/jpeg' && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+      if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024 || (!isPng && !isJpeg)) return fail(res, 400, 'Payment screenshot is invalid or exceeds 5 MB.');
+      screenshotPath = `nfc-orders/${order.id}/payments/${randomBytes(16).toString('hex')}.${isPng ? 'png' : 'jpg'}`;
+      const { error: uploadError } = await supabase.storage.from('campora-private').upload(screenshotPath, buffer, { contentType: match[1], upsert: false });
+      if (uploadError) return fail(res, 500, 'Secure payment screenshot storage is unavailable.');
+    }
     const { error: updateError } = await supabase.from('nfc_orders').update({
-      utr_number: utr, payment_status: 'verification_pending', status: 'payment_verification',
-      payment_submitted_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      utr_number: utr, payment_screenshot_path: screenshotPath, payment_status: 'verification_pending', status: 'payment_verification',
+      payment_submitted_at: new Date().toISOString(), payment_rejection_reason: null, updated_at: new Date().toISOString(),
     }).eq('id', order.id);
     if (updateError) return fail(res, 500, 'Unable to submit payment details.');
     await supabase.from('nfc_order_events').insert({ order_id: order.id, event_type: 'payment_submitted', from_status: order.status, to_status: 'payment_verification', actor_id: req.user!.id, actor_role: 'customer' });
@@ -201,6 +215,16 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     if (error) return fail(res, 500, 'Unable to load NFC orders.');
     return res.json({ orders: data || [], total: count || 0 });
   });
+  router.get('/admin/nfc/orders/:id/payment-proof', requireAdmin, async (req, res) => {
+    const { data, error } = await supabase.from('nfc_orders').select('payment_screenshot_path,utr_number').eq('id', req.params.id).maybeSingle();
+    if (error) return fail(res, 500, 'Unable to load payment proof.');
+    if (!data) return fail(res, 404, 'NFC order not found.');
+    if (!data.payment_screenshot_path) return res.json({ screenshotUrl: null, utrNumber: data.utr_number });
+    const { data: signed, error: signedError } = await supabase.storage.from('campora-private').createSignedUrl(data.payment_screenshot_path, 60 * 5);
+    if (signedError) return fail(res, 500, 'Unable to create a secure payment-proof link.');
+    return res.json({ screenshotUrl: signed.signedUrl, utrNumber: data.utr_number });
+  });
+
   router.patch('/admin/nfc/orders/:id/status', requireAdmin, async (req: SessionRequest, res) => {
     const status = text(req.body?.status, 60);
     const allowed = ['awaiting_payment','payment_verification','paid','in_production','quality_check','ready_to_dispatch','dispatched','delivered','cancelled','rejected'];
