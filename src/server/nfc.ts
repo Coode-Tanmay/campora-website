@@ -22,6 +22,23 @@ const adminActor = (req: SessionRequest) => text(req.user?.id, 160) || 'admin';
 
 export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Dependencies) {
   const router = express.Router();
+  // Express 4 does not automatically forward rejected async route promises.
+  for (const method of ['get', 'post', 'put', 'patch', 'delete'] as const) {
+    const original = (router[method] as (...args: any[]) => any).bind(router);
+    (router as any)[method] = (...args: any[]) => {
+      const [route, ...handlers] = args;
+      return original(route, ...handlers.map((handler: any) => (
+        typeof handler === 'function' && handler.length < 4
+          ? (req: Request, res: Response, next: express.NextFunction) => {
+              try {
+                const result = handler(req, res, next);
+                if (result && typeof result.catch === 'function') result.catch(next);
+              } catch (error) { next(error); }
+            }
+          : handler
+      )));
+    };
+  }
 
   // Public catalogue exposes active products only. Prices are always recalculated server-side.
   router.get('/nfc/products', async (_req, res) => {
