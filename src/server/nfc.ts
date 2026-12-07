@@ -59,14 +59,14 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
   });
 
   router.get('/customer/nfc/orders', requireAuth, requireCustomer, async (req: SessionRequest, res) => {
-    const { data, error } = await supabase.from('nfc_orders').select('*,nfc_order_items(*),nfc_quote_revisions(*)')
+    const { data, error } = await supabase.from('nfc_orders').select('id,order_number,order_type,status,payment_status,business_name,subtotal,discount_amount,shipping_amount,tax_amount,total_amount,currency,requested_delivery_date,created_at,updated_at,nfc_order_items(id,order_id,product_name_snapshot,sku_snapshot,quantity,unit_price,line_total,customization,created_at),nfc_quote_revisions(id,order_id,revision_number,status,line_items,subtotal,shipping_amount,tax_amount,total_amount,currency,terms,valid_until,sent_at,responded_at,created_at)')
       .eq('customer_id', req.user!.id).order('created_at', { ascending: false });
     if (error) return fail(res, 500, 'Unable to load your NFC orders.');
     return res.json({ orders: data || [] });
   });
 
   router.get('/customer/nfc/orders/:id', requireAuth, requireCustomer, async (req: SessionRequest, res) => {
-    const { data, error } = await supabase.from('nfc_orders').select('*,nfc_order_items(*),nfc_quote_revisions(*)')
+    const { data, error } = await supabase.from('nfc_orders').select('id,order_number,order_type,status,payment_status,business_name,subtotal,discount_amount,shipping_amount,tax_amount,total_amount,currency,requested_delivery_date,created_at,updated_at,nfc_order_items(id,order_id,product_name_snapshot,sku_snapshot,quantity,unit_price,line_total,customization,created_at),nfc_quote_revisions(id,order_id,revision_number,status,line_items,subtotal,shipping_amount,tax_amount,total_amount,currency,terms,valid_until,sent_at,responded_at,created_at)')
       .eq('id', req.params.id).eq('customer_id', req.user!.id).maybeSingle();
     if (error) return fail(res, 500, 'Unable to load this NFC order.');
     if (!data) return fail(res, 404, 'NFC order not found.');
