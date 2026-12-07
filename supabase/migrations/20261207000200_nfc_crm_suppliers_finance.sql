@@ -23,7 +23,7 @@ create table if not exists public.business_leads (
     check (status in ('new','contacted','follow_up_required','interested','meeting_scheduled','demo_completed','negotiation','converted','not_interested','lost')),
   next_follow_up_at timestamptz,
   converted_order_id uuid references public.nfc_orders(id) on delete set null,
-  converted_customer_id text references public.campora_customers(id) on delete set null,
+  converted_customer_id text,
   lost_reason text,
   notes text,
   created_by text,
