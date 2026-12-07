@@ -2,7 +2,7 @@
 
 Branch: `feature/campora-nfc-crm-expansion`
 
-Status: development work in progress. **Not merged, not deployed, and no production schema has been changed.**
+Status: **feature implementation complete; staging validation and production rollout remain pending.** This branch is not merged or deployed, and no production schema has been changed.
 
 ## Implemented in this branch
 
@@ -52,6 +52,7 @@ Status: development work in progress. **Not merged, not deployed, and no product
 - GitHub Actions CI is configured for this feature branch.
 - CI runs dependency audit, TypeScript type-check, NFC backend tests, and frontend/backend build.
 - The NFC tests cover UTR validation, line-total rounding, and route registration/access-boundary middleware counts.
+- The final feature-branch CI run passed dependency audit, TypeScript type-check, NFC backend tests and frontend/backend build.
 - A successful CI run verifies compilation and these unit/registration checks. It does not replace browser-based end-to-end testing against a staging database.
 
 ## Still required before this is considered production-ready
