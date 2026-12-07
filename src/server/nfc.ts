@@ -1,0 +1,379 @@
+import express, { Request, RequestHandler, Response } from 'express';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+type SessionUser = { id: string; name?: string; role?: string };
+type SessionRequest = Request & { user?: SessionUser };
+type Dependencies = {
+  supabase: SupabaseClient;
+  requireAuth: RequestHandler;
+  requireAdmin: RequestHandler;
+};
+
+const text = (value: unknown, max = 500): string =>
+  typeof value === 'string' ? value.trim().slice(0, max) : '';
+const number = (value: unknown, fallback = 0): number => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+const uuidLike = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const fail = (res: Response, status: number, message: string) => res.status(status).json({ error: message });
+const adminActor = (req: SessionRequest) => text(req.user?.id, 160) || 'admin';
+
+export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Dependencies) {
+  const router = express.Router();
+
+  // Public catalogue exposes active products only. Prices are always recalculated server-side.
+  router.get('/nfc/products', async (_req, res) => {
+    const { data, error } = await supabase.from('nfc_products')
+      .select('id,slug,name,short_description,description,product_type,image_urls,base_price,currency,min_quantity,stock_status,customization_schema')
+      .eq('is_active', true).neq('stock_status', 'discontinued')
+      .order('display_order', { ascending: true }).order('name');
+    if (error) return fail(res, 500, 'Unable to load NFC products.');
+    return res.json({ products: data || [] });
+  });
+
+  router.get('/customer/nfc/orders', requireAuth, async (req: SessionRequest, res) => {
+    const { data, error } = await supabase.from('nfc_orders').select('*,nfc_order_items(*)')
+      .eq('customer_id', req.user!.id).order('created_at', { ascending: false });
+    if (error) return fail(res, 500, 'Unable to load your NFC orders.');
+    return res.json({ orders: data || [] });
+  });
+
+  router.get('/customer/nfc/orders/:id', requireAuth, async (req: SessionRequest, res) => {
+    const { data, error } = await supabase.from('nfc_orders').select('*,nfc_order_items(*),nfc_quote_revisions(*)')
+      .eq('id', req.params.id).eq('customer_id', req.user!.id).maybeSingle();
+    if (error) return fail(res, 500, 'Unable to load this NFC order.');
+    if (!data) return fail(res, 404, 'NFC order not found.');
+    return res.json({ order: data });
+  });
+
+  router.post('/customer/nfc/orders', requireAuth, async (req: SessionRequest, res) => {
+    const body = req.body || {};
+    const orderType = body.orderType === 'quotation' ? 'quotation' : body.orderType === 'direct' ? 'direct' : null;
+    if (!orderType) return fail(res, 400, 'Choose direct checkout or request a quotation.');
+    const customerName = text(body.customerName, 160);
+    const customerPhone = text(body.customerPhone, 40);
+    const businessName = text(body.businessName, 180);
+    if (!customerName || !customerPhone) return fail(res, 400, 'Name and contact number are required.');
+    const rawItems = Array.isArray(body.items) ? body.items.slice(0, 30) : [];
+    if (orderType === 'direct' && rawItems.length === 0) return fail(res, 400, 'Add at least one product.');
+    const productIds = [...new Set(rawItems.map((item: any) => text(item?.productId, 80)).filter((id: string) => uuidLike.test(id)))];
+    if (orderType === 'direct' && productIds.length !== rawItems.length) return fail(res, 400, 'One or more selected products are invalid.');
+    let products: any[] = [];
+    if (productIds.length) {
+      const { data, error } = await supabase.from('nfc_products').select('*').in('id', productIds).eq('is_active', true);
+      if (error) return fail(res, 500, 'Unable to validate selected products.');
+      products = data || [];
+      if (products.length !== productIds.length) return fail(res, 400, 'A selected product is no longer available.');
+    }
+    const orderId = crypto.randomUUID();
+    const orderNumber = `NFC-${new Date().toISOString().slice(2,10).replace(/-/g,'')}-${orderId.slice(0,8).toUpperCase()}`;
+    const itemRows = rawItems.map((raw: any) => {
+      const product = products.find((entry) => entry.id === raw.productId);
+      const quantity = Math.floor(number(raw.quantity, 0));
+      if (!product || quantity < Number(product.min_quantity || 1) || quantity > 10000) return null;
+      const unitPrice = Number(product.base_price);
+      return {
+        order_id: orderId, product_id: product.id, product_name_snapshot: product.name,
+        quantity, unit_price: unitPrice, line_total: Math.round(unitPrice * quantity * 100) / 100,
+        customization: raw.customization && typeof raw.customization === 'object' ? raw.customization : {},
+      };
+    });
+    if (itemRows.some((row) => !row)) return fail(res, 400, 'Check product quantities and minimum order quantities.');
+    const subtotal = itemRows.reduce((sum, row: any) => sum + row.line_total, 0);
+    const requestedDetails = text(body.requirements, 4000);
+    const order = {
+      id: orderId, order_number: orderNumber, customer_id: req.user!.id,
+      order_type: orderType, status: orderType === 'direct' ? 'awaiting_payment' : 'quote_requested',
+      payment_status: 'pending', customer_name: customerName,
+      customer_email: text(body.customerEmail, 254), customer_phone: customerPhone,
+      business_name: businessName || null, billing_address: body.billingAddress || null,
+      shipping_address: body.shippingAddress || null, google_review_url: text(body.googleReviewUrl, 1000) || null,
+      customization: body.customization && typeof body.customization === 'object' ? body.customization : {},
+      customer_notes: requestedDetails || null, subtotal, total_amount: orderType === 'direct' ? subtotal : 0,
+      currency: 'INR',
+    };
+    const { error: insertError } = await supabase.from('nfc_orders').insert(order);
+    if (insertError) return fail(res, 500, 'Unable to create your NFC order.');
+    if (itemRows.length) {
+      const { error: itemsError } = await supabase.from('nfc_order_items').insert(itemRows);
+      if (itemsError) {
+        await supabase.from('nfc_orders').delete().eq('id', orderId);
+        return fail(res, 500, 'Unable to save the selected products.');
+      }
+    }
+    await supabase.from('nfc_order_events').insert({
+      order_id: orderId, event_type: orderType === 'direct' ? 'order_created' : 'quote_requested',
+      to_status: order.status, actor_id: req.user!.id, actor_role: 'customer',
+    });
+    return res.status(201).json({ success: true, order: { ...order, items: itemRows } });
+  });
+
+  router.post('/customer/nfc/orders/:id/payment', requireAuth, async (req: SessionRequest, res) => {
+    const utr = text(req.body?.utrNumber, 80);
+    if (!utr || !/^[a-zA-Z0-9-]{6,80}$/.test(utr)) return fail(res, 400, 'Enter a valid UTR/reference number.');
+    const { data: order, error } = await supabase.from('nfc_orders').select('id,status,payment_status')
+      .eq('id', req.params.id).eq('customer_id', req.user!.id).maybeSingle();
+    if (error) return fail(res, 500, 'Unable to verify this order.');
+    if (!order) return fail(res, 404, 'NFC order not found.');
+    if (!['awaiting_payment','quote_accepted'].includes(order.status)) return fail(res, 409, 'This order is not awaiting payment.');
+    const { error: updateError } = await supabase.from('nfc_orders').update({
+      utr_number: utr, payment_status: 'verification_pending', status: 'payment_verification',
+      payment_submitted_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    }).eq('id', order.id);
+    if (updateError) return fail(res, 500, 'Unable to submit payment details.');
+    await supabase.from('nfc_order_events').insert({ order_id: order.id, event_type: 'payment_submitted', from_status: order.status, to_status: 'payment_verification', actor_id: req.user!.id, actor_role: 'customer' });
+    return res.json({ success: true, message: 'Payment reference submitted for manual verification.' });
+  });
+
+  router.patch('/customer/nfc/orders/:id/quote', requireAuth, async (req: SessionRequest, res) => {
+    const action = req.body?.action;
+    if (!['accept','decline'].includes(action)) return fail(res, 400, 'Choose accept or decline.');
+    const { data: order, error } = await supabase.from('nfc_orders').select('id,status,customer_id')
+      .eq('id', req.params.id).eq('customer_id', req.user!.id).maybeSingle();
+    if (error) return fail(res, 500, 'Unable to load quotation.');
+    if (!order || order.status !== 'quote_prepared') return fail(res, 404, 'No pending quotation was found.');
+    const { data: quote } = await supabase.from('nfc_quote_revisions').select('id,total_amount')
+      .eq('order_id', order.id).eq('status', 'sent').order('revision_number', { ascending: false }).limit(1).maybeSingle();
+    if (!quote) return fail(res, 404, 'No active quotation was found.');
+    const now = new Date().toISOString();
+    if (action === 'accept') {
+      await supabase.from('nfc_quote_revisions').update({ status: 'accepted', responded_at: now }).eq('id', quote.id);
+      const { error: updateError } = await supabase.from('nfc_orders').update({ status: 'quote_accepted', total_amount: quote.total_amount, updated_at: now }).eq('id', order.id);
+      if (updateError) return fail(res, 500, 'Unable to accept quotation.');
+    } else {
+      await supabase.from('nfc_quote_revisions').update({ status: 'declined', responded_at: now }).eq('id', quote.id);
+      await supabase.from('nfc_orders').update({ status: 'quote_requested', updated_at: now }).eq('id', order.id);
+    }
+    await supabase.from('nfc_order_events').insert({ order_id: order.id, event_type: `quote_${action}ed`, from_status: order.status, to_status: action === 'accept' ? 'quote_accepted' : 'quote_requested', actor_id: req.user!.id, actor_role: 'customer' });
+    return res.json({ success: true });
+  });
+
+  // All routes below are protected by the separate administrator session cookie.
+  router.get('/admin/nfc/products', requireAdmin, async (_req, res) => {
+    const { data, error } = await supabase.from('nfc_products').select('*').order('display_order').order('name');
+    if (error) return fail(res, 500, 'Unable to load product catalogue.');
+    return res.json({ products: data || [] });
+  });
+  router.post('/admin/nfc/products', requireAdmin, async (req: SessionRequest, res) => {
+    const body = req.body || {};
+    const slug = text(body.slug, 100).toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-');
+    const name = text(body.name, 180);
+    const price = number(body.base_price, -1);
+    if (!slug || !name || price < 0) return fail(res, 400, 'Product name, slug and non-negative price are required.');
+    const payload = {
+      slug, name, short_description: text(body.short_description, 300), description: text(body.description, 4000),
+      product_type: 'physical_nfc', image_urls: Array.isArray(body.image_urls) ? body.image_urls.slice(0, 8) : [],
+      base_price: price, currency: 'INR', min_quantity: Math.max(1, Math.floor(number(body.min_quantity, 1))),
+      stock_status: ['in_stock','made_to_order','out_of_stock','discontinued'].includes(body.stock_status) ? body.stock_status : 'made_to_order',
+      customization_schema: body.customization_schema && typeof body.customization_schema === 'object' ? body.customization_schema : {},
+      is_active: body.is_active === true, display_order: Math.floor(number(body.display_order, 0)), updated_at: new Date().toISOString(),
+    };
+    const { data, error } = await supabase.from('nfc_products').insert(payload).select('*').single();
+    if (error) return fail(res, 400, 'Could not create product. Check that its slug is unique.');
+    return res.status(201).json({ product: data });
+  });
+  router.patch('/admin/nfc/products/:id', requireAdmin, async (req, res) => {
+    const body = req.body || {};
+    const allowed: Record<string, unknown> = {};
+    for (const key of ['name','short_description','description','base_price','min_quantity','stock_status','is_active','display_order','image_urls','customization_schema']) {
+      if (body[key] !== undefined) allowed[key] = body[key];
+    }
+    if (allowed.base_price !== undefined && number(allowed.base_price, -1) < 0) return fail(res, 400, 'Price cannot be negative.');
+    allowed.updated_at = new Date().toISOString();
+    const { data, error } = await supabase.from('nfc_products').update(allowed).eq('id', req.params.id).select('*').maybeSingle();
+    if (error) return fail(res, 400, 'Unable to update product.');
+    if (!data) return fail(res, 404, 'Product not found.');
+    return res.json({ product: data });
+  });
+  router.delete('/admin/nfc/products/:id', requireAdmin, async (req, res) => {
+    const { data, error } = await supabase.from('nfc_products').update({ is_active: false, stock_status: 'discontinued', updated_at: new Date().toISOString() }).eq('id', req.params.id).select('id').maybeSingle();
+    if (error) return fail(res, 500, 'Unable to archive product.');
+    if (!data) return fail(res, 404, 'Product not found.');
+    return res.json({ success: true });
+  });
+
+  router.get('/admin/nfc/orders', requireAdmin, async (req, res) => {
+    const status = text(req.query.status, 60);
+    let query = supabase.from('nfc_orders').select('*,nfc_order_items(*),nfc_quote_revisions(*)', { count: 'exact' }).order('created_at', { ascending: false }).limit(500);
+    if (status) query = query.eq('status', status);
+    const { data, error, count } = await query;
+    if (error) return fail(res, 500, 'Unable to load NFC orders.');
+    return res.json({ orders: data || [], total: count || 0 });
+  });
+  router.patch('/admin/nfc/orders/:id/status', requireAdmin, async (req: SessionRequest, res) => {
+    const status = text(req.body?.status, 60);
+    const allowed = ['awaiting_payment','payment_verification','paid','in_production','quality_check','ready_to_dispatch','dispatched','delivered','cancelled','rejected'];
+    if (!allowed.includes(status)) return fail(res, 400, 'Invalid NFC order status.');
+    const { data: old, error } = await supabase.from('nfc_orders').select('id,status,payment_status').eq('id', req.params.id).maybeSingle();
+    if (error) return fail(res, 500, 'Unable to load NFC order.');
+    if (!old) return fail(res, 404, 'NFC order not found.');
+    const update: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
+    if (status === 'paid') { update.payment_status = 'paid'; update.payment_verified_at = new Date().toISOString(); update.payment_verified_by = adminActor(req); }
+    const { data, error: updateError } = await supabase.from('nfc_orders').update(update).eq('id', old.id).select('*,nfc_order_items(*)').single();
+    if (updateError) return fail(res, 500, 'Unable to update NFC order.');
+    await supabase.from('nfc_order_events').insert({ order_id: old.id, event_type: 'status_changed', from_status: old.status, to_status: status, actor_id: adminActor(req), actor_role: 'admin' });
+    return res.json({ order: data });
+  });
+  router.post('/admin/nfc/orders/:id/quote', requireAdmin, async (req: SessionRequest, res) => {
+    const body = req.body || {};
+    const lineItems = Array.isArray(body.lineItems) ? body.lineItems.slice(0, 30) : [];
+    const total = number(body.totalAmount, -1);
+    if (!lineItems.length || total < 0) return fail(res, 400, 'Quotation line items and a valid total are required.');
+    const { data: order, error } = await supabase.from('nfc_orders').select('id,status').eq('id', req.params.id).maybeSingle();
+    if (error) return fail(res, 500, 'Unable to load NFC order.');
+    if (!order) return fail(res, 404, 'NFC order not found.');
+    const { data: previous } = await supabase.from('nfc_quote_revisions').select('revision_number').eq('order_id', order.id).order('revision_number', { ascending: false }).limit(1).maybeSingle();
+    const revision = (previous?.revision_number || 0) + 1;
+    const { data: quote, error: quoteError } = await supabase.from('nfc_quote_revisions').insert({
+      order_id: order.id, revision_number: revision, status: 'sent', line_items: lineItems,
+      subtotal: number(body.subtotal, total), shipping_amount: number(body.shippingAmount, 0),
+      tax_amount: number(body.taxAmount, 0), total_amount: total, terms: text(body.terms, 2000),
+      valid_until: body.validUntil || null, sent_at: new Date().toISOString(), created_by: adminActor(req),
+    }).select('*').single();
+    if (quoteError) return fail(res, 500, 'Unable to save quotation.');
+    await supabase.from('nfc_quote_revisions').update({ status: 'superseded' }).eq('order_id', order.id).neq('id', quote.id).eq('status', 'sent');
+    await supabase.from('nfc_orders').update({ status: 'quote_prepared', total_amount: total, updated_at: new Date().toISOString() }).eq('id', order.id);
+    await supabase.from('nfc_order_events').insert({ order_id: order.id, event_type: 'quote_sent', from_status: order.status, to_status: 'quote_prepared', actor_id: adminActor(req), actor_role: 'admin', metadata: { revision } });
+    return res.status(201).json({ quote });
+  });
+
+  // CRM is admin-only. Customers never receive lead or supplier data.
+  router.get('/admin/nfc/leads', requireAdmin, async (req, res) => {
+    const status = text(req.query.status, 60), search = text(req.query.search, 160);
+    let query = supabase.from('business_leads').select('*', { count: 'exact' }).order('next_follow_up_at', { ascending: true, nullsFirst: false }).order('created_at', { ascending: false }).limit(500);
+    if (status) query = query.eq('status', status);
+    if (search) query = query.ilike('business_name', `%${search.replace(/[%_]/g, '')}%`);
+    const { data, error, count } = await query;
+    if (error) return fail(res, 500, 'Unable to load CRM leads.');
+    return res.json({ leads: data || [], total: count || 0 });
+  });
+  router.post('/admin/nfc/leads', requireAdmin, async (req: SessionRequest, res) => {
+    const body = req.body || {};
+    if (!text(body.business_name, 180)) return fail(res, 400, 'Business name is required.');
+    const payload = {
+      business_name: text(body.business_name, 180), business_category: text(body.business_category, 120),
+      location: text(body.location, 180), contact_person: text(body.contact_person, 160),
+      email: text(body.email, 254), phone: text(body.phone, 40), whatsapp: text(body.whatsapp, 40),
+      website_url: text(body.website_url, 500), instagram_url: text(body.instagram_url, 500),
+      facebook_url: text(body.facebook_url, 500), source: text(body.source, 120),
+      assigned_to: text(body.assigned_to, 160), interested_in: text(body.interested_in, 500),
+      estimated_quantity: body.estimated_quantity ? Math.max(1, Math.floor(number(body.estimated_quantity, 1))) : null,
+      estimated_value: body.estimated_value !== undefined && body.estimated_value !== '' ? Math.max(0, number(body.estimated_value, 0)) : null,
+      status: 'new', next_follow_up_at: body.next_follow_up_at || null,
+      notes: text(body.notes, 4000), created_by: adminActor(req),
+    };
+    const { data, error } = await supabase.from('business_leads').insert(payload).select('*').single();
+    if (error) return fail(res, 400, 'Unable to create lead.');
+    return res.status(201).json({ lead: data });
+  });
+  router.patch('/admin/nfc/leads/:id', requireAdmin, async (req, res) => {
+    const body = req.body || {}, allowed: Record<string, unknown> = {};
+    const fields = ['business_name','business_category','location','contact_person','email','phone','whatsapp','website_url','instagram_url','facebook_url','source','assigned_to','interested_in','estimated_quantity','estimated_value','status','next_follow_up_at','lost_reason','notes'];
+    for (const field of fields) if (body[field] !== undefined) allowed[field] = body[field];
+    if (allowed.status && !['new','contacted','follow_up_required','interested','meeting_scheduled','demo_completed','negotiation','converted','not_interested','lost'].includes(String(allowed.status))) return fail(res, 400, 'Invalid lead status.');
+    allowed.updated_at = new Date().toISOString();
+    const { data, error } = await supabase.from('business_leads').update(allowed).eq('id', req.params.id).select('*').maybeSingle();
+    if (error) return fail(res, 400, 'Unable to update lead.');
+    if (!data) return fail(res, 404, 'Lead not found.');
+    return res.json({ lead: data });
+  });
+  router.get('/admin/nfc/leads/:id/activities', requireAdmin, async (req, res) => {
+    const { data, error } = await supabase.from('lead_activities').select('*').eq('lead_id', req.params.id).order('created_at', { ascending: false }).limit(200);
+    if (error) return fail(res, 500, 'Unable to load lead activity.');
+    return res.json({ activities: data || [] });
+  });
+  router.post('/admin/nfc/leads/:id/activities', requireAdmin, async (req: SessionRequest, res) => {
+    const body = req.body || {};
+    const { data, error } = await supabase.from('lead_activities').insert({
+      lead_id: req.params.id, activity_type: ['call','whatsapp','email','meeting','demo','note','status_change','follow_up'].includes(body.activity_type) ? body.activity_type : 'note',
+      subject: text(body.subject, 180), details: text(body.details, 4000), outcome: text(body.outcome, 500),
+      next_follow_up_at: body.next_follow_up_at || null, performed_by: adminActor(req),
+    }).select('*').single();
+    if (error) return fail(res, 400, 'Unable to record lead activity.');
+    return res.status(201).json({ activity: data });
+  });
+
+  router.get('/admin/nfc/suppliers', requireAdmin, async (_req, res) => {
+    const { data, error } = await supabase.from('nfc_suppliers').select('*').order('supplier_name');
+    if (error) return fail(res, 500, 'Unable to load suppliers.');
+    return res.json({ suppliers: data || [] });
+  });
+  router.post('/admin/nfc/suppliers', requireAdmin, async (req, res) => {
+    const body = req.body || {};
+    if (!text(body.supplier_name, 180)) return fail(res, 400, 'Supplier name is required.');
+    const { data, error } = await supabase.from('nfc_suppliers').insert({
+      supplier_name: text(body.supplier_name, 180), contact_person: text(body.contact_person, 160),
+      email: text(body.email, 254), phone: text(body.phone, 40), whatsapp: text(body.whatsapp, 40),
+      address: text(body.address, 500), product_categories: Array.isArray(body.product_categories) ? body.product_categories.slice(0, 20) : [],
+      notes: text(body.notes, 2000),
+    }).select('*').single();
+    if (error) return fail(res, 400, 'Unable to create supplier.');
+    return res.status(201).json({ supplier: data });
+  });
+  router.patch('/admin/nfc/suppliers/:id', requireAdmin, async (req, res) => {
+    const body = req.body || {}, allowed: Record<string, unknown> = {};
+    for (const field of ['supplier_name','contact_person','email','phone','whatsapp','address','product_categories','notes','is_active']) if (body[field] !== undefined) allowed[field] = body[field];
+    allowed.updated_at = new Date().toISOString();
+    const { data, error } = await supabase.from('nfc_suppliers').update(allowed).eq('id', req.params.id).select('*').maybeSingle();
+    if (error) return fail(res, 400, 'Unable to update supplier.');
+    if (!data) return fail(res, 404, 'Supplier not found.');
+    return res.json({ supplier: data });
+  });
+  router.get('/admin/nfc/supplier-orders', requireAdmin, async (_req, res) => {
+    const { data, error } = await supabase.from('nfc_supplier_orders').select('*,nfc_suppliers(supplier_name)').order('created_at', { ascending: false }).limit(500);
+    if (error) return fail(res, 500, 'Unable to load supplier orders.');
+    return res.json({ supplierOrders: data || [] });
+  });
+  router.post('/admin/nfc/supplier-orders', requireAdmin, async (req: SessionRequest, res) => {
+    const body = req.body || {}, quantity = Math.floor(number(body.quantity, 0)), unitCost = number(body.unit_cost, -1);
+    if (!uuidLike.test(text(body.supplier_id, 80)) || quantity < 1 || unitCost < 0) return fail(res, 400, 'Supplier, quantity and valid unit cost are required.');
+    const orderNumber = `PO-NFC-${Date.now()}`;
+    const { data, error } = await supabase.from('nfc_supplier_orders').insert({
+      supplier_id: body.supplier_id, nfc_order_id: uuidLike.test(text(body.nfc_order_id, 80)) ? body.nfc_order_id : null,
+      purchase_order_number: orderNumber, status: 'draft',
+      ordered_items: Array.isArray(body.ordered_items) ? body.ordered_items.slice(0, 30) : [],
+      quantity, unit_cost: unitCost, shipping_cost: Math.max(0, number(body.shipping_cost, 0)),
+      other_cost: Math.max(0, number(body.other_cost, 0)),
+      total_cost: quantity * unitCost + Math.max(0, number(body.shipping_cost, 0)) + Math.max(0, number(body.other_cost, 0)),
+      expected_delivery_at: body.expected_delivery_at || null, notes: text(body.notes, 2000), created_by: adminActor(req),
+    }).select('*').single();
+    if (error) return fail(res, 400, 'Unable to create supplier purchase order.');
+    return res.status(201).json({ supplierOrder: data });
+  });
+
+  router.get('/admin/nfc/expenses', requireAdmin, async (_req, res) => {
+    const { data, error } = await supabase.from('nfc_expenses').select('*').order('incurred_at', { ascending: false }).limit(1000);
+    if (error) return fail(res, 500, 'Unable to load expenses.');
+    return res.json({ expenses: data || [] });
+  });
+  router.post('/admin/nfc/expenses', requireAdmin, async (req: SessionRequest, res) => {
+    const body = req.body || {}, amount = number(body.amount, -1);
+    if (!text(body.description, 240) || amount < 0 || !['materials','manufacturing','shipping','packaging','marketing','refund','miscellaneous'].includes(body.expense_category)) return fail(res, 400, 'Provide a valid expense description, category and amount.');
+    const { data, error } = await supabase.from('nfc_expenses').insert({
+      nfc_order_id: uuidLike.test(text(body.nfc_order_id, 80)) ? body.nfc_order_id : null,
+      supplier_order_id: uuidLike.test(text(body.supplier_order_id, 80)) ? body.supplier_order_id : null,
+      expense_category: body.expense_category, description: text(body.description, 240), amount,
+      incurred_at: body.incurred_at || new Date().toISOString().slice(0,10),
+      reference_number: text(body.reference_number, 100), notes: text(body.notes, 2000), recorded_by: adminActor(req),
+    }).select('*').single();
+    if (error) return fail(res, 400, 'Unable to record expense.');
+    return res.status(201).json({ expense: data });
+  });
+  router.get('/admin/nfc/finance', requireAdmin, async (_req, res) => {
+    const [orders, expenses, supplierOrders] = await Promise.all([
+      supabase.from('nfc_orders').select('id,status,payment_status,total_amount,created_at').neq('status','cancelled'),
+      supabase.from('nfc_expenses').select('amount,expense_category'),
+      supabase.from('nfc_supplier_orders').select('total_cost,status'),
+    ]);
+    if (orders.error || expenses.error || supplierOrders.error) return fail(res, 500, 'Unable to calculate NFC finance summary.');
+    const orderRows = orders.data || [], expenseRows = expenses.data || [], supplierRows = supplierOrders.data || [];
+    const revenue = orderRows.filter((row) => row.payment_status === 'paid').reduce((sum, row) => sum + Number(row.total_amount || 0), 0);
+    const pending = orderRows.filter((row) => row.payment_status !== 'paid').reduce((sum, row) => sum + Number(row.total_amount || 0), 0);
+    const expensesTotal = expenseRows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+    const supplierCost = supplierRows.filter((row) => row.status !== 'cancelled').reduce((sum, row) => sum + Number(row.total_cost || 0), 0);
+    return res.json({ finance: { orders: orderRows.length, paidRevenue: revenue, pendingValue: pending, expenses: expensesTotal, supplierCost, estimatedProfit: revenue - expensesTotal - supplierCost } });
+  });
+
+  return router;
+}
