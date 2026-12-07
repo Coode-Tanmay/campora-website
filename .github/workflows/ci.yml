@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - hardening/**
+      - feature/campora-nfc-crm-expansion
   pull_request:
     branches:
       - main
