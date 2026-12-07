@@ -242,6 +242,23 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     return res.json({ screenshotUrl: signed.signedUrl, utrNumber: data.utr_number });
   });
 
+  router.patch('/admin/nfc/orders/:id/payment', requireAdmin, async (req: SessionRequest, res) => {
+    const action = req.body?.action;
+    if (!['confirm','reject'].includes(action)) return fail(res, 400, 'Choose confirm or reject.');
+    const { data: old, error } = await supabase.from('nfc_orders').select('id,status,payment_status').eq('id', req.params.id).maybeSingle();
+    if (error) return fail(res, 500, 'Unable to load NFC payment.');
+    if (!old) return fail(res, 404, 'NFC order not found.');
+    if (old.payment_status !== 'verification_pending') return fail(res, 409, 'This order has no payment awaiting verification.');
+    const now = new Date().toISOString();
+    const update = action === 'confirm'
+      ? { payment_status: 'paid', status: 'paid', payment_verified_at: now, payment_verified_by: adminActor(req), payment_rejection_reason: null, updated_at: now }
+      : { payment_status: 'rejected', status: 'awaiting_payment', payment_rejection_reason: text(req.body?.reason, 500) || 'Payment could not be verified.', updated_at: now };
+    const { data, error: updateError } = await supabase.from('nfc_orders').update(update).eq('id', old.id).select('*').single();
+    if (updateError) return fail(res, 500, 'Unable to update payment verification.');
+    await supabase.from('nfc_order_events').insert({ order_id: old.id, event_type: action === 'confirm' ? 'payment_confirmed' : 'payment_rejected', from_status: old.status, to_status: update.status, note: action === 'reject' ? update.payment_rejection_reason : null, actor_id: adminActor(req), actor_role: 'admin' });
+    return res.json({ order: data });
+  });
+
   router.patch('/admin/nfc/orders/:id/status', requireAdmin, async (req: SessionRequest, res) => {
     const status = text(req.body?.status, 60);
     const allowed = ['awaiting_payment','payment_verification','paid','in_production','quality_check','ready_to_dispatch','dispatched','delivered','cancelled','rejected'];
