@@ -6,12 +6,36 @@ type Tab = 'orders' | 'products' | 'leads' | 'suppliers' | 'finance';
 const money = (n: unknown) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const inputClass = 'w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2.5 text-sm text-white placeholder:text-zinc-600';
 const buttonClass = 'rounded-lg bg-amber-400 px-4 py-2.5 text-xs font-bold text-black hover:bg-amber-300 disabled:opacity-50';
+const parseCsv = (source: string) => {
+  const rows: string[][] = []; let row: string[] = []; let cell = ''; let quoted = false;
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    if (ch === '"' && quoted && source[i + 1] === '"') { cell += '"'; i += 1; }
+    else if (ch === '"') quoted = !quoted;
+    else if (ch === ',' && !quoted) { row.push(cell.trim()); cell = ''; }
+    else if ((ch === '\\n' || ch === '\\r') && !quoted) {
+      if (ch === '\\r' && source[i + 1] === '\\n') i += 1;
+      row.push(cell.trim()); if (row.some(Boolean)) rows.push(row); row = []; cell = '';
+    } else cell += ch;
+  }
+  row.push(cell.trim()); if (row.some(Boolean)) rows.push(row);
+  const headers = (rows.shift() || []).map((h) => h.trim().toLowerCase().replace(/[\\s-]+/g, '_'));
+  return rows.map((values) => Object.fromEntries(headers.map((header, i) => [header, values[i] || ''])));
+};
+const downloadCsv = (rows: any[]) => {
+  const fields = ['business_name','business_category','location','contact_person','email','phone','whatsapp','source','interested_in','estimated_quantity','status','next_follow_up_at','notes'];
+  const escape = (value: unknown) => '"' + String(value ?? '').replace(/"/g, '""') + '"';
+  const csv = [fields.join(','), ...rows.map((row) => fields.map((field) => escape(row[field])).join(','))].join('\\r\\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a'); link.href = url; link.download = 'campora-business-leads.csv'; link.click(); URL.revokeObjectURL(url);
+};
 
 export const AdminNfcPanel: React.FC = () => {
   const [tab, setTab] = useState<Tab>('orders');
   const [orders, setOrders] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [leads, setLeads] = useState<any[]>([]);
+  const [leadSearch, setLeadSearch] = useState('');
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [supplierOrders, setSupplierOrders] = useState<any[]>([]);
   const [expenses, setExpenses] = useState<any[]>([]);
@@ -99,7 +123,11 @@ export const AdminNfcPanel: React.FC = () => {
           <textarea placeholder="Notes" value={lead.notes} onChange={e=>setLead(v=>({...v,notes:e.target.value}))} className={inputClass}/>
           <button disabled={busy} className={buttonClass}>Save lead</button>
         </form>
-        <div className="space-y-2"><h3 className="font-bold text-white">Lead pipeline ({leads.length})</h3>{leads.map(l=><article key={l.id} className="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><div className="flex justify-between gap-3"><div><p className="font-semibold text-white">{l.business_name}</p><p className="text-xs text-zinc-500">{l.business_category} · {l.location} · {l.phone || l.whatsapp}</p><p className="text-xs text-zinc-400 mt-1">{l.interested_in}</p></div><select value={l.status} onChange={e=>void run(()=>api.updateAdminNfcLead(l.id,{status:e.target.value}),'Lead status updated.')} className="h-fit max-w-40 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-2 text-[11px] text-white">{['new','contacted','follow_up_required','interested','meeting_scheduled','demo_completed','negotiation','converted','not_interested','lost'].map(s=><option key={s} value={s}>{s.replaceAll('_',' ')}</option>)}</select></div>{l.next_follow_up_at&&<p className="text-[10px] text-amber-300 mt-2">Follow up: {new Date(l.next_follow_up_at).toLocaleString()}</p>}</article>)}</div>
+        <div className="space-y-2">
+          <div className="flex flex-wrap justify-between items-center gap-2"><h3 className="font-bold text-white">Lead pipeline ({leads.length})</h3><div className="flex gap-2"><button onClick={()=>downloadCsv(leads)} className="rounded-lg border border-zinc-700 px-3 py-2 text-[11px] text-zinc-300">Export CSV</button><label className="rounded-lg border border-zinc-700 px-3 py-2 text-[11px] text-zinc-300 cursor-pointer">Import CSV<input type="file" accept=".csv,text/csv" className="hidden" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const rows=parseCsv(await file.text());const result=await api.importAdminNfcLeads(rows);setMessage(`Imported ${result.imported} leads.`);await refresh();}catch(err){setMessage(err instanceof Error?err.message:'CSV import failed.');}finally{e.target.value='';}}}/></label></div></div>
+          <div className="flex gap-2"><input value={leadSearch} onChange={e=>setLeadSearch(e.target.value)} placeholder="Search business name" className={inputClass}/><button onClick={async()=>{const r=await api.getAdminNfcLeads({search:leadSearch});setLeads(r.leads||[]);}} className="rounded-lg border border-zinc-700 px-3 text-xs">Search</button><button onClick={()=>{setLeadSearch('');void refresh();}} className="rounded-lg border border-zinc-700 px-3 text-xs">Clear</button></div>
+          {leads.map(l=><article key={l.id} className="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><div className="flex justify-between gap-3"><div><p className="font-semibold text-white">{l.business_name}</p><p className="text-xs text-zinc-500">{l.business_category} · {l.location} · {l.phone || l.whatsapp}</p><p className="text-xs text-zinc-400 mt-1">{l.interested_in}</p></div><select value={l.status} onChange={e=>void run(()=>api.updateAdminNfcLead(l.id,{status:e.target.value}),'Lead status updated.')} className="h-fit max-w-40 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-2 text-[11px] text-white">{['new','contacted','follow_up_required','interested','meeting_scheduled','demo_completed','negotiation','converted','not_interested','lost'].map(s=><option key={s} value={s}>{s.replaceAll('_',' ')}</option>)}</select></div>{l.next_follow_up_at&&<p className="text-[10px] text-amber-300 mt-2">Follow up: {new Date(l.next_follow_up_at).toLocaleString()}</p>}<button onClick={async()=>{const note=window.prompt('Add a note or interaction for this lead:');if(!note?.trim())return;try{await api.addAdminNfcLeadActivity(l.id,{activity_type:'note',subject:'CRM note',details:note});setMessage('Lead activity saved.');}catch(err){setMessage(err instanceof Error?err.message:'Could not save lead activity.');}}} className="mt-2 text-[11px] text-amber-300 underline">Log interaction / note</button></article>)}
+        </div>
       </div>}
       {tab==='suppliers' && <div className="grid lg:grid-cols-2 gap-5">
         <form className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3" onSubmit={e=>{e.preventDefault();void run(()=>api.createAdminNfcSupplier(supplier),'Supplier saved.');setSupplier({supplier_name:'',contact_person:'',phone:'',whatsapp:'',address:'',notes:''});}}>
