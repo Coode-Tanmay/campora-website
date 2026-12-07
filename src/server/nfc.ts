@@ -267,11 +267,12 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
 
   router.patch('/admin/nfc/orders/:id/status', requireAdmin, async (req: SessionRequest, res) => {
     const status = text(req.body?.status, 60);
-    const allowed = ['awaiting_payment','payment_verification','paid','in_production','quality_check','ready_to_dispatch','dispatched','delivered','cancelled','rejected'];
+    const allowed = ['awaiting_payment','payment_verification','in_production','quality_check','ready_to_dispatch','dispatched','delivered','cancelled','rejected'];
     if (!allowed.includes(status)) return fail(res, 400, 'Invalid NFC order status.');
     const { data: old, error } = await supabase.from('nfc_orders').select('id,status,payment_status').eq('id', req.params.id).maybeSingle();
     if (error) return fail(res, 500, 'Unable to load NFC order.');
     if (!old) return fail(res, 404, 'NFC order not found.');
+    if (['in_production','quality_check','ready_to_dispatch','dispatched','delivered'].includes(status) && old.payment_status !== 'paid') return fail(res, 409, 'Payment must be verified before fulfilment begins.');
     const update: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
     if (status === 'paid') { update.payment_status = 'paid'; update.payment_verified_at = new Date().toISOString(); update.payment_verified_by = adminActor(req); }
     const { data, error: updateError } = await supabase.from('nfc_orders').update(update).eq('id', old.id).select('*,nfc_order_items(*)').single();
