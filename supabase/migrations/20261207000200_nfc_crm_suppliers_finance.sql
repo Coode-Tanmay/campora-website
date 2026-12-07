@@ -42,9 +42,8 @@ begin
       add constraint nfc_orders_lead_id_fkey
       foreign key (lead_id) references public.business_leads(id) on delete set null;
   end if;
-end
 end;
-$$;
+$;
 
 create table if not exists public.lead_activities (
   id uuid primary key default gen_random_uuid(),
