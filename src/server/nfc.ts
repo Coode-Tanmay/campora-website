@@ -364,6 +364,25 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     if (!data) return fail(res, 404, 'Lead not found.');
     return res.json({ lead: data });
   });
+  router.post('/admin/nfc/leads/:id/convert', requireAdmin, async (req, res) => {
+    const orderId = text(req.body?.orderId, 80);
+    if (!uuidLike.test(orderId)) return fail(res, 400, 'Provide a valid NFC order ID to link.');
+    const { data: lead, error: leadError } = await supabase.from('business_leads').select('id,status').eq('id', req.params.id).maybeSingle();
+    if (leadError) return fail(res, 500, 'Unable to load lead.');
+    if (!lead) return fail(res, 404, 'Lead not found.');
+    const { data: order, error: orderError } = await supabase.from('nfc_orders').select('id,customer_id,lead_id').eq('id', orderId).maybeSingle();
+    if (orderError) return fail(res, 500, 'Unable to load NFC order.');
+    if (!order) return fail(res, 404, 'NFC order not found.');
+    if (order.lead_id && order.lead_id !== lead.id) return fail(res, 409, 'This NFC order is already linked to another lead.');
+    const { error: orderUpdateError } = await supabase.from('nfc_orders').update({ lead_id: lead.id, updated_at: new Date().toISOString() }).eq('id', order.id);
+    if (orderUpdateError) return fail(res, 500, 'Unable to link order to lead.');
+    const { data, error } = await supabase.from('business_leads').update({
+      status: 'converted', converted_order_id: order.id, converted_customer_id: order.customer_id, updated_at: new Date().toISOString(),
+    }).eq('id', lead.id).select('*').single();
+    if (error) return fail(res, 500, 'Order linked, but lead conversion status could not be saved. Refresh and retry.');
+    return res.json({ lead: data, orderId: order.id });
+  });
+
   router.get('/admin/nfc/leads/:id/activities', requireAdmin, async (req, res) => {
     const { data, error } = await supabase.from('lead_activities').select('*').eq('lead_id', req.params.id).order('created_at', { ascending: false }).limit(200);
     if (error) return fail(res, 500, 'Unable to load lead activity.');
