@@ -429,7 +429,6 @@ const requireAdmin = (req: RequestWithUser, res: Response, next: NextFunction): 
 app.use(authenticateToken);
 // Parse base64 NFC payment screenshots with a route-specific limit, not a larger global JSON limit.
 app.use('/api/customer/nfc/orders/:id/payment', express.json({ limit: '7mb' }));
-app.use('/api', createNfcRouter({ supabase, requireAuth, requireAdmin }));
 
 const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
 let rateLimitRequestCount = 0;
@@ -517,6 +516,32 @@ const deliverableUploadLimiter = createRateLimiter({
   key: (req, ip) => req.user?.id || ip,
   message: 'The hourly deliverable upload limit has been reached. Please try again later.',
 });
+const nfcApiLimiter = createRateLimiter({
+  name: 'nfc-api',
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  key: (req, ip) => req.user?.id || ip,
+  message: 'Too many NFC requests. Please wait before trying again.',
+});
+const nfcOrderCreationLimiter = createRateLimiter({
+  name: 'nfc-order-create',
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  key: (req, ip) => req.user?.id || ip,
+  message: 'Too many NFC orders were submitted. Please wait before creating another order.',
+});
+const nfcPaymentProofLimiter = createRateLimiter({
+  name: 'nfc-payment-proof',
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  key: (req, ip) => `${req.user?.id || ip}:${req.params.id || 'unknown'}`,
+  message: 'Too many NFC payment-proof submissions for this order. Please wait before trying again.',
+});
+app.use('/api', createNfcRouter({
+  supabase, requireAuth, requireAdmin,
+  rateLimiters: { api: nfcApiLimiter, createOrder: nfcOrderCreationLimiter, submitPayment: nfcPaymentProofLimiter },
+}));
+
 
 // Admin-only, non-destructive email template test. Sends clearly marked samples
 // to the CAMPORA support inbox; it never creates or changes customer/order/payment data.
