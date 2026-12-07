@@ -315,6 +315,9 @@ export const api = {
   async createAdminNfcSupplier(payload: any): Promise<{ supplier: any }> { return fetchJson(`${API_BASE}/admin/nfc/suppliers`, { method: 'POST', body: JSON.stringify(payload) }); },
   async getAdminNfcSupplierOrders(): Promise<{ supplierOrders: any[] }> { return fetchJson(`${API_BASE}/admin/nfc/supplier-orders`); },
   async createAdminNfcSupplierOrder(payload: any): Promise<{ supplierOrder: any }> { return fetchJson(`${API_BASE}/admin/nfc/supplier-orders`, { method: 'POST', body: JSON.stringify(payload) }); },
+  async updateAdminNfcSupplierOrder(id: string, status: string): Promise<{ supplierOrder: any }> {
+    return fetchJson(`${API_BASE}/admin/nfc/supplier-orders/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+  },
   async getAdminNfcExpenses(): Promise<{ expenses: any[] }> { return fetchJson(`${API_BASE}/admin/nfc/expenses`); },
   async createAdminNfcExpense(payload: any): Promise<{ expense: any }> { return fetchJson(`${API_BASE}/admin/nfc/expenses`, { method: 'POST', body: JSON.stringify(payload) }); },
   async getAdminNfcFinance(): Promise<{ finance: any }> { return fetchJson(`${API_BASE}/admin/nfc/finance`); },
