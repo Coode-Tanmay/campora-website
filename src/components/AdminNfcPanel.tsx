@@ -120,6 +120,7 @@ export const AdminNfcPanel: React.FC = () => {
         <form className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3" onSubmit={e=>{e.preventDefault();void run(()=>api.createAdminNfcLead(lead),'Lead added to CRM.');setLead({business_name:'',business_category:'',location:'',contact_person:'',phone:'',whatsapp:'',interested_in:'',estimated_quantity:'',next_follow_up_at:'',notes:''});}}>
           <h3 className="font-bold text-white flex items-center gap-2"><Plus className="w-4 h-4 text-amber-300"/> Add business lead</h3>
           {(['business_name','business_category','location','contact_person','phone','whatsapp','interested_in','estimated_quantity'] as const).map(k=><input key={k} required={k==='business_name'} type={k==='estimated_quantity'?'number':'text'} placeholder={k.replaceAll('_',' ')} value={lead[k]} onChange={e=>setLead(v=>({...v,[k]:e.target.value}))} className={inputClass}/>)}
+          <label className="block text-xs text-zinc-500">Next follow-up<input type="datetime-local" value={lead.next_follow_up_at} onChange={e=>setLead(v=>({...v,next_follow_up_at:e.target.value}))} className={inputClass}/></label>
           <textarea placeholder="Notes" value={lead.notes} onChange={e=>setLead(v=>({...v,notes:e.target.value}))} className={inputClass}/>
           <button disabled={busy} className={buttonClass}>Save lead</button>
         </form>
@@ -147,7 +148,7 @@ export const AdminNfcPanel: React.FC = () => {
             <button disabled={busy||!purchaseOrder.supplier_id||!purchaseOrder.unit_cost} className={buttonClass}>Create purchase order</button>
           </form>
           <h3 className="font-bold text-white pt-3">Supplier purchase orders ({supplierOrders.length})</h3>
-          {supplierOrders.map(po=><div key={po.id} className="border-b border-zinc-800 py-2 text-xs"><p className="text-white font-semibold">{po.purchase_order_number}</p><p className="text-zinc-500">{po.status} · {money(po.total_cost)}</p></div>)}
+          {supplierOrders.map(po=><div key={po.id} className="border-b border-zinc-800 py-2 text-xs flex justify-between items-center gap-3"><div><p className="text-white font-semibold">{po.purchase_order_number}</p><p className="text-zinc-500">{money(po.total_cost)} · expected {po.expected_delivery_at ? new Date(po.expected_delivery_at).toLocaleDateString() : 'not set'}</p></div><select value={po.status} onChange={e=>void run(()=>api.updateAdminNfcSupplierOrder(po.id,e.target.value),'Purchase order status updated.')} className="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-2 text-[11px] text-white">{['draft','placed','confirmed','in_production','shipped','received','cancelled'].map(s=><option key={s} value={s}>{s.replaceAll('_',' ')}</option>)}</select></div>)}
         </div>
       </div>}
       {tab==='finance' && <div className="space-y-5">
