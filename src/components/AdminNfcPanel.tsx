@@ -22,6 +22,7 @@ export const AdminNfcPanel: React.FC = () => {
   const [product, setProduct] = useState({ name: '', slug: '', short_description: '', base_price: '', min_quantity: '1', stock_status: 'made_to_order', is_active: false });
   const [lead, setLead] = useState({ business_name: '', business_category: '', location: '', contact_person: '', phone: '', whatsapp: '', interested_in: '', estimated_quantity: '', next_follow_up_at: '', notes: '' });
   const [supplier, setSupplier] = useState({ supplier_name: '', contact_person: '', phone: '', whatsapp: '', address: '', notes: '' });
+  const [purchaseOrder, setPurchaseOrder] = useState({ supplier_id: '', quantity: '1', unit_cost: '', shipping_cost: '0', other_cost: '0', notes: '', expected_delivery_at: '' });
   const [expense, setExpense] = useState({ description: '', expense_category: 'miscellaneous', amount: '', incurred_at: new Date().toISOString().slice(0,10), notes: '' });
   const [quote, setQuote] = useState<Record<string,string>>({});
   const [proof, setProof] = useState<{url:string|null;utr:string|null}|null>(null);
@@ -108,7 +109,18 @@ export const AdminNfcPanel: React.FC = () => {
           <button disabled={busy} className={buttonClass}>Save supplier</button>
           <div className="pt-3 space-y-2"><h4 className="text-sm font-semibold">Supplier directory ({suppliers.length})</h4>{suppliers.map(s=><p key={s.id} className="text-xs text-zinc-400 border-b border-zinc-800 py-2">{s.supplier_name} · {s.phone}</p>)}</div>
         </form>
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3"><h3 className="font-bold text-white">Supplier purchase orders ({supplierOrders.length})</h3><p className="text-xs text-zinc-500">Purchase-order creation is available through the secured backend. Use the supplier record and item/cost details when placing a purchase order.</p>{supplierOrders.map(po=><div key={po.id} className="border-b border-zinc-800 py-2 text-xs"><p className="text-white font-semibold">{po.purchase_order_number}</p><p className="text-zinc-500">{po.status} · {money(po.total_cost)}</p></div>)}</div>
+        <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3">
+          <h3 className="font-bold text-white">Create supplier purchase order</h3>
+          <form className="space-y-2" onSubmit={e=>{e.preventDefault();void run(()=>api.createAdminNfcSupplierOrder({...purchaseOrder,quantity:Number(purchaseOrder.quantity),unit_cost:Number(purchaseOrder.unit_cost),shipping_cost:Number(purchaseOrder.shipping_cost),other_cost:Number(purchaseOrder.other_cost)}),'Purchase order created.');setPurchaseOrder({supplier_id:'',quantity:'1',unit_cost:'',shipping_cost:'0',other_cost:'0',notes:'',expected_delivery_at:''});}}>
+            <select required value={purchaseOrder.supplier_id} onChange={e=>setPurchaseOrder(v=>({...v,supplier_id:e.target.value}))} className={inputClass}><option value="">Select supplier</option>{suppliers.filter(s=>s.is_active).map(s=><option key={s.id} value={s.id}>{s.supplier_name}</option>)}</select>
+            <div className="grid grid-cols-2 gap-2"><input required type="number" min="1" value={purchaseOrder.quantity} onChange={e=>setPurchaseOrder(v=>({...v,quantity:e.target.value}))} placeholder="Quantity" className={inputClass}/><input required type="number" min="0" step=".01" value={purchaseOrder.unit_cost} onChange={e=>setPurchaseOrder(v=>({...v,unit_cost:e.target.value}))} placeholder="Unit cost ₹" className={inputClass}/><input type="number" min="0" step=".01" value={purchaseOrder.shipping_cost} onChange={e=>setPurchaseOrder(v=>({...v,shipping_cost:e.target.value}))} placeholder="Shipping ₹" className={inputClass}/><input type="number" min="0" step=".01" value={purchaseOrder.other_cost} onChange={e=>setPurchaseOrder(v=>({...v,other_cost:e.target.value}))} placeholder="Other cost ₹" className={inputClass}/></div>
+            <input type="datetime-local" value={purchaseOrder.expected_delivery_at} onChange={e=>setPurchaseOrder(v=>({...v,expected_delivery_at:e.target.value}))} className={inputClass}/>
+            <textarea value={purchaseOrder.notes} onChange={e=>setPurchaseOrder(v=>({...v,notes:e.target.value}))} placeholder="Purchase order notes" className={inputClass}/>
+            <button disabled={busy||!purchaseOrder.supplier_id||!purchaseOrder.unit_cost} className={buttonClass}>Create purchase order</button>
+          </form>
+          <h3 className="font-bold text-white pt-3">Supplier purchase orders ({supplierOrders.length})</h3>
+          {supplierOrders.map(po=><div key={po.id} className="border-b border-zinc-800 py-2 text-xs"><p className="text-white font-semibold">{po.purchase_order_number}</p><p className="text-zinc-500">{po.status} · {money(po.total_cost)}</p></div>)}
+        </div>
       </div>}
       {tab==='finance' && <div className="space-y-5">
         <div className="grid sm:grid-cols-2 xl:grid-cols-5 gap-3">{[['Paid revenue',finance.paidRevenue],['Pending value',finance.pendingValue],['Expenses',finance.expenses],['Supplier costs',finance.supplierCost],['Estimated profit',finance.estimatedProfit]].map(([label,value])=><div key={String(label)} className="rounded-xl border border-zinc-800 bg-zinc-900 p-4"><p className="text-xs text-zinc-500">{label}</p><p className="text-xl font-black text-white mt-2">{money(value)}</p></div>)}</div>
