@@ -40,6 +40,12 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     };
   }
 
+  const requireCustomer: RequestHandler = (req, res, next) => {
+    const user = (req as SessionRequest).user;
+    if (!user || user.role !== 'customer') return fail(res, 403, 'A customer account is required for NFC checkout.');
+    next();
+  };
+
   // Public catalogue exposes active products only. Prices are always recalculated server-side.
   router.get('/nfc/products', async (_req, res) => {
     const { data, error } = await supabase.from('nfc_products')
@@ -50,14 +56,14 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     return res.json({ products: data || [] });
   });
 
-  router.get('/customer/nfc/orders', requireAuth, async (req: SessionRequest, res) => {
+  router.get('/customer/nfc/orders', requireAuth, requireCustomer, async (req: SessionRequest, res) => {
     const { data, error } = await supabase.from('nfc_orders').select('*,nfc_order_items(*),nfc_quote_revisions(*)')
       .eq('customer_id', req.user!.id).order('created_at', { ascending: false });
     if (error) return fail(res, 500, 'Unable to load your NFC orders.');
     return res.json({ orders: data || [] });
   });
 
-  router.get('/customer/nfc/orders/:id', requireAuth, async (req: SessionRequest, res) => {
+  router.get('/customer/nfc/orders/:id', requireAuth, requireCustomer, async (req: SessionRequest, res) => {
     const { data, error } = await supabase.from('nfc_orders').select('*,nfc_order_items(*),nfc_quote_revisions(*)')
       .eq('id', req.params.id).eq('customer_id', req.user!.id).maybeSingle();
     if (error) return fail(res, 500, 'Unable to load this NFC order.');
@@ -65,7 +71,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     return res.json({ order: data });
   });
 
-  router.post('/customer/nfc/orders', requireAuth, async (req: SessionRequest, res) => {
+  router.post('/customer/nfc/orders', requireAuth, requireCustomer, async (req: SessionRequest, res) => {
     const body = req.body || {};
     const orderType = body.orderType === 'quotation' ? 'quotation' : body.orderType === 'direct' ? 'direct' : null;
     if (!orderType) return fail(res, 400, 'Choose direct checkout or request a quotation.');
@@ -127,14 +133,14 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     return res.status(201).json({ success: true, order: { ...order, items: itemRows } });
   });
 
-  router.post('/customer/nfc/orders/:id/payment', requireAuth, async (req: SessionRequest, res) => {
+  router.post('/customer/nfc/orders/:id/payment', requireAuth, requireCustomer, async (req: SessionRequest, res) => {
     const utr = text(req.body?.utrNumber, 80);
     if (!utr || !/^[a-zA-Z0-9-]{6,80}$/.test(utr)) return fail(res, 400, 'Enter a valid UTR/reference number.');
     const { data: order, error } = await supabase.from('nfc_orders').select('id,status,payment_status')
       .eq('id', req.params.id).eq('customer_id', req.user!.id).maybeSingle();
     if (error) return fail(res, 500, 'Unable to verify this order.');
     if (!order) return fail(res, 404, 'NFC order not found.');
-    if (!['awaiting_payment','quote_accepted'].includes(order.status)) return fail(res, 409, 'This order is not awaiting payment.');
+    if (!['awaiting_payment','quote_accepted'].includes(order.status) || order.payment_status === 'paid') return fail(res, 409, 'This order is not awaiting payment.');
     let screenshotPath: string | null = null;
     const screenshotDataUrl = text(req.body?.screenshotDataUrl, 9 * 1024 * 1024);
     if (screenshotDataUrl) {
@@ -157,7 +163,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     return res.json({ success: true, message: 'Payment reference submitted for manual verification.' });
   });
 
-  router.patch('/customer/nfc/orders/:id/quote', requireAuth, async (req: SessionRequest, res) => {
+  router.patch('/customer/nfc/orders/:id/quote', requireAuth, requireCustomer, async (req: SessionRequest, res) => {
     const action = req.body?.action;
     if (!['accept','decline'].includes(action)) return fail(res, 400, 'Choose accept or decline.');
     const { data: order, error } = await supabase.from('nfc_orders').select('id,status,customer_id')
