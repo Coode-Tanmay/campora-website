@@ -52,15 +52,19 @@ Status: **feature implementation complete; staging validation and production rol
 - GitHub Actions CI is configured for this feature branch.
 - CI runs dependency audit, TypeScript type-check, NFC backend tests, and frontend/backend build.
 - The NFC tests cover UTR validation, line-total rounding, and route registration/access-boundary middleware counts.
-- The final feature-branch CI run passed dependency audit, TypeScript type-check, NFC backend tests and frontend/backend build.
-- A successful CI run verifies compilation and these unit/registration checks. It does not replace browser-based end-to-end testing against a staging database.
+- The feature-branch CI passed dependency audit, TypeScript type-check, NFC backend tests and frontend/backend build on commit `aba7a5d11e2a6577f9acbd394a25c9a59e949b20`.
+- Additional backend hardening was committed afterward as `605d50646bfbd60ffef0abd408c5bcb3e9ecce09`; its CI run must be checked before proceeding.
+- A successful CI run verifies compilation and the current unit/registration checks. It does not replace browser-based end-to-end testing against an isolated staging database.
 
 ## Still required before this is considered production-ready
-- Wait for and review the latest feature-branch CI run after the final commit.
+- Review CI for the latest hardening commit before proceeding.
+- The Supabase development-branch quote is USD 0.01344/hour. It was not created because the project must remain at ₹0; do not create paid staging resources without fresh explicit approval.
+- Vercel preview environment configuration is not safely isolated from production Supabase configuration. Do not use preview for checkout, payment, or data-mutating tests until a zero-cost isolated backend is available and verified.
 - Run browser end-to-end tests with a non-production Supabase project and test customer/admin accounts.
 - Test the complete payment-proof workflow and signed URL access.
 - Test customer ownership isolation and admin-only CRM/supplier/finance access.
 - Confirm all product pricing, stock, image assets, shipping terms and quote validity rules.
 - Confirm the private storage bucket accepts the NFC payment proof paths.
 - Review database migration SQL and backup/rollback plan with production schema snapshot.
-- Only after these checks, open a pull request for review. No merge or deployment is authorised by this document.
+- Pull request #24 is already open as a draft: https://github.com/Coode-Tanmay/campora-website/pull/24.
+- Do not merge or deploy until the above checks are complete. Production schema and live data remain unchanged.
