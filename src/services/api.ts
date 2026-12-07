@@ -305,6 +305,9 @@ export const api = {
     return fetchJson(`${API_BASE}/admin/nfc/leads${q.toString() ? `?${q.toString()}` : ''}`);
   },
   async createAdminNfcLead(payload: any): Promise<{ lead: any }> { return fetchJson(`${API_BASE}/admin/nfc/leads`, { method: 'POST', body: JSON.stringify(payload) }); },
+  async importAdminNfcLeads(leads: any[]): Promise<{ imported: number }> {
+    return fetchJson(`${API_BASE}/admin/nfc/leads/import`, { method: 'POST', body: JSON.stringify({ leads }) });
+  },
   async updateAdminNfcLead(id: string, payload: any): Promise<{ lead: any }> { return fetchJson(`${API_BASE}/admin/nfc/leads/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }); },
   async getAdminNfcLeadActivities(id: string): Promise<{ activities: any[] }> { return fetchJson(`${API_BASE}/admin/nfc/leads/${encodeURIComponent(id)}/activities`); },
   async addAdminNfcLeadActivity(id: string, payload: any): Promise<{ activity: any }> { return fetchJson(`${API_BASE}/admin/nfc/leads/${encodeURIComponent(id)}/activities`, { method: 'POST', body: JSON.stringify(payload) }); },
