@@ -10,7 +10,26 @@ Status: **draft only — not applied to Supabase**.
 - Active project: `campora-production` (`zwlvbmwnonhaxbavhsvn`), PostgreSQL 17.
 - Existing customer identity table: `public.campora_customers`; its primary key is `text`, not UUID.
 - Existing order/customer records use the `campora_*` relational model as well as the legacy JSONB app-state store.
-- The production database reports nine applied migrations, including checkout, wallet and referral migrations. The GitHub repository's checked-in migration folder did not contain the complete production migration history at the time of this draft. This must be reconciled before these files are treated as deployable migrations.
+- The production database reports these nine applied migration records:
+  - `20261119203016 campora_private_storage`
+  - `20261119204029 campora_private_storage_zip_mime`
+  - `20261119204204 campora_relational_records`
+  - `20261120023504 campora_security_performance_hardening`
+  - `20261120032859 allow_text_reference_uploads`
+  - `20261124081215 campora_cart_checkout_wallet_referrals`
+  - `20261124081455 campora_referral_code_atomic_use`
+  - `20261124090730 campora_referral_admin_audit_and_usage_corrections`
+  - `20261124091226 campora_referral_lookup_index`
+- Only two checked-in repository migrations match production migration records by SQL purpose/content: security/performance hardening and text-reference uploads. Seven production migration records have no corresponding checked-in migration file.
+- Conversely, `202611190001_campora_persistent_state.sql` exists in GitHub and its table is present in production, but no matching version appears in the production migration ledger. It was likely applied outside the tracked migration history; that is an inference, not confirmed provenance.
+- The live schema confirms all expected `campora_*` tables, including cart, checkout batch, wallet, wallet ledger and referral records. The production migration ledger's `statements` arrays contain the SQL for all nine recorded migrations; this was inspected read-only to verify the deployed schema's provenance.
+- Conclusion: do not try to backfill the seven missing historical files into the active migration folder and do not replay them. Doing so risks duplicate or conflicting DDL. Keep this NFC work additive and treat production's migration ledger as authoritative until a separately reviewed baseline/reconciliation process is approved.
+
+## Read-only security checks
+- Supabase security issue scan returned no warning-or-higher findings at the time of review. This is a point-in-time result, not a guarantee of security.
+- All current `campora_*` tables have RLS enabled. The read-only grant check showed `service_role` access and no direct `anon`/`authenticated` table grants for these tables.
+- Existing wallet/referral RPCs are `SECURITY INVOKER`; their execute privileges are limited to `service_role`. Do not broaden these grants.
+- Legacy Supabase-auth tables (`profiles`, `orders`, `payment_submissions`, `order_files`) have customer ownership policies. The CAMPORA Express API uses a separate application session model, so new tables should remain behind that API rather than assuming `auth.uid()` matches CAMPORA customer IDs.
 
 ## Security model
 - Every new table has RLS enabled.
