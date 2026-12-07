@@ -52,8 +52,8 @@ Status: **feature implementation complete; staging validation and production rol
 - GitHub Actions CI is configured for this feature branch.
 - CI runs dependency audit, TypeScript type-check, NFC backend tests, and frontend/backend build.
 - The NFC tests cover UTR validation, line-total rounding, and route registration/access-boundary middleware counts.
-- The feature-branch CI passed dependency audit, TypeScript type-check, NFC backend tests and frontend/backend build on commit `aba7a5d11e2a6577f9acbd394a25c9a59e949b20`.
-- Additional backend hardening was committed afterward as `605d50646bfbd60ffef0abd408c5bcb3e9ecce09`; its CI run must be checked before proceeding.
+- The latest verified CI run is `47839521566` on commit `2ce4ff7729bfdf8db54aca72976ff42015396bfa`; dependency audit, TypeScript type-check, NFC backend tests and frontend/backend build all passed.
+- The latest UI maintenance change corrected CRM CSV import/export newline handling and whitespace-based header normalization. CI confirms it compiles and builds; browser-level CSV import/export testing is still outstanding.
 - A successful CI run verifies compilation and the current unit/registration checks. It does not replace browser-based end-to-end testing against an isolated staging database.
 
 ## Still required before this is considered production-ready
