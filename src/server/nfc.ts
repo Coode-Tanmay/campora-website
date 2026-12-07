@@ -101,7 +101,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
       const unitPrice = Number(product.base_price);
       return {
         order_id: orderId, product_id: product.id, product_name_snapshot: product.name,
-        quantity, unit_price: unitPrice, line_total: Math.round(unitPrice * quantity * 100) / 100,
+        quantity, unit_price: unitPrice, line_total: calculateNfcLineTotal(unitPrice, quantity),
         customization: raw.customization && typeof raw.customization === 'object' ? raw.customization : {},
       };
     });
