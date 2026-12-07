@@ -103,8 +103,8 @@ const standardJsonParser = express.json({ limit: '2mb' });
 app.use((req: Request, res: Response, next: NextFunction) => {
   const isLargeFileUpload = req.method === 'POST' && (
     req.path === '/api/customer/orders'
-    || /^\\/api\\/admin\\/orders\\/[^/]+\\/deliverables$/.test(req.path)
-    || /^\\/api\\/customer\\/nfc\\/orders\\/[^/]+\\/payment$/.test(req.path)
+    || /^\/api\/admin\/orders\/[^/]+\/deliverables$/.test(req.path)
+    || /^\/api\/customer\/nfc\/orders\/[^/]+\/payment$/.test(req.path)
     || req.path === '/api/payments/razorpay/webhook'
   );
   if (isLargeFileUpload) {
