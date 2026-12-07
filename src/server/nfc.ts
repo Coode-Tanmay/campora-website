@@ -51,7 +51,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
   });
 
   router.get('/customer/nfc/orders', requireAuth, async (req: SessionRequest, res) => {
-    const { data, error } = await supabase.from('nfc_orders').select('*,nfc_order_items(*)')
+    const { data, error } = await supabase.from('nfc_orders').select('*,nfc_order_items(*),nfc_quote_revisions(*)')
       .eq('customer_id', req.user!.id).order('created_at', { ascending: false });
     if (error) return fail(res, 500, 'Unable to load your NFC orders.');
     return res.json({ orders: data || [] });
