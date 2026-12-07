@@ -2359,9 +2359,7 @@ app.patch('/api/admin/orders/:id/status', requireAdmin, async (req: RequestWithU
 
   ordersStore[orderIndex] = updatedOrder;
   await persistState();
-  if (status === 'completed') {
-    void sendDeliveryEmail(order.customerEmail, order.customerName, order.id);
-  } else if (['approved', 'rejected', 'cancelled', 'in_progress'].includes(status)) {
+  if (['approved', 'rejected', 'cancelled', 'in_progress'].includes(status)) {
     void sendOrderStatusEmail(order.customerEmail, order.customerName, order.id, status, status === 'rejected' ? rejectionReason : status === 'cancelled' ? cancellationReason : undefined);
   }
   res.json({ success: true, order: await hydrateOrderForResponse(updatedOrder) });
