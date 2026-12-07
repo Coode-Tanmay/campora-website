@@ -10,6 +10,7 @@ import dotenv from 'dotenv';
 import { INITIAL_ORDERS, SERVICES_DATA } from './src/data/mockData';
 import { CamporaOrder, AuthUser, OrderStatus, PaymentStatus, DeliverableFile, TimelineStep, OrderAttachment } from './src/types';
 import { sendVerificationEmail, sendPasswordResetEmail, sendOrderConfirmationEmail, sendPaymentUpdateEmail, sendOrderStatusEmail, sendDeliveryEmail } from './src/server/email';
+import { createNfcRouter } from './src/server/nfc';
 
 dotenv.config();
 
@@ -425,6 +426,7 @@ const requireAdmin = (req: RequestWithUser, res: Response, next: NextFunction): 
 };
 
 app.use(authenticateToken);
+app.use('/api', createNfcRouter({ supabase, requireAuth, requireAdmin }));
 
 const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
 let rateLimitRequestCount = 0;
