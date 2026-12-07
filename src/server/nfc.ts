@@ -138,7 +138,7 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     let screenshotPath: string | null = null;
     const screenshotDataUrl = text(req.body?.screenshotDataUrl, 9 * 1024 * 1024);
     if (screenshotDataUrl) {
-      const match = /^data:(image\\/(?:png|jpeg));base64,([A-Za-z0-9+/]+={0,2})$/.exec(screenshotDataUrl);
+      const match = /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/]+={0,2})$/.exec(screenshotDataUrl);
       if (!match) return fail(res, 400, 'Payment screenshot must be a PNG or JPG image.');
       const buffer = Buffer.from(match[2], 'base64');
       const isPng = match[1] === 'image/png' && buffer.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
