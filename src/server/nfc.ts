@@ -325,6 +325,27 @@ export function createNfcRouter({ supabase, requireAuth, requireAdmin }: Depende
     if (error) return fail(res, 400, 'Unable to create lead.');
     return res.status(201).json({ lead: data });
   });
+  router.post('/admin/nfc/leads/import', requireAdmin, async (req: SessionRequest, res) => {
+    const rows = Array.isArray(req.body?.leads) ? req.body.leads.slice(0, 500) : [];
+    if (!rows.length) return fail(res, 400, 'Provide at least one valid CSV lead row.');
+    const payload = rows.map((row: any) => ({
+      business_name: text(row.business_name || row.businessName, 180),
+      business_category: text(row.business_category || row.category, 120),
+      location: text(row.location, 180), contact_person: text(row.contact_person || row.contactPerson, 160),
+      email: text(row.email, 254), phone: text(row.phone, 40), whatsapp: text(row.whatsapp, 40),
+      website_url: text(row.website_url || row.website, 500), instagram_url: text(row.instagram_url || row.instagram, 500),
+      facebook_url: text(row.facebook_url || row.facebook, 500), source: text(row.source || 'CSV import', 120),
+      assigned_to: text(row.assigned_to || row.assignedTo, 160), interested_in: text(row.interested_in || row.interestedIn, 500),
+      estimated_quantity: row.estimated_quantity ? Math.max(1, Math.floor(number(row.estimated_quantity, 1))) : null,
+      estimated_value: row.estimated_value ? Math.max(0, number(row.estimated_value, 0)) : null,
+      status: 'new', notes: text(row.notes, 4000), created_by: adminActor(req),
+    })).filter((row: any) => row.business_name);
+    if (!payload.length) return fail(res, 400, 'CSV must include a business_name column with at least one non-empty value.');
+    const { data, error } = await supabase.from('business_leads').insert(payload).select('id');
+    if (error) return fail(res, 400, 'Unable to import leads. Check CSV columns and remove duplicate or invalid records.');
+    return res.status(201).json({ imported: data?.length || 0 });
+  });
+
   router.patch('/admin/nfc/leads/:id', requireAdmin, async (req, res) => {
     const body = req.body || {}, allowed: Record<string, unknown> = {};
     const fields = ['business_name','business_category','location','contact_person','email','phone','whatsapp','website_url','instagram_url','facebook_url','source','assigned_to','interested_in','estimated_quantity','estimated_value','status','next_follow_up_at','lost_reason','notes'];
